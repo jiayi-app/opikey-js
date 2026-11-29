@@ -16,6 +16,23 @@ Everything authenticates with an OPI Key: from `opi login` in the CLI, or the `O
 
 Documentation: https://opikey.ai/docs
 
+## Claude Code plugin
+
+This repository is also a Claude Code plugin marketplace. The plugin teaches Claude Code to use the `opi` CLI with your Vault. In Claude Code, run:
+
+```
+/plugin install opikey --marketplace jiayi-app/opikey-js
+```
+
+On older Claude Code versions, add the marketplace first, then install:
+
+```
+/plugin marketplace add jiayi-app/opikey-js
+/plugin install opikey@opikey
+```
+
+Then install the CLI and sign in: `npm install --global @opikey/cli` and `opi login`.
+
 ## Security
 
 Releases are published from this repository by GitHub Actions using npm trusted publishing, with no stored npm tokens. Every release carries an npm provenance attestation linking it to the exact commit and workflow that built it. Releases require maintainer approval.
