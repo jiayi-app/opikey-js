@@ -1,0 +1,15 @@
+{
+  "name": "opikey",
+  "description": "OPIKey plugins for Claude Code",
+  "owner": {
+    "name": "OPIKey",
+    "url": "https://opikey.ai"
+  },
+  "plugins": [
+    {
+      "name": "opikey",
+      "source": "./plugins/opikey",
+      "description": "Call the APIs in your OPIKey Vault through one OPI Key, without pasting raw API keys into Claude Code."
+    }
+  ]
+}
