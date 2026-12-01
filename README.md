@@ -12,7 +12,7 @@ npm install @opikey/sdk
 npm install --global @opikey/cli
 ```
 
-Everything authenticates with an OPI Key: from `opi login` in the CLI, or the `OPIKEY_KEY` environment variable. Never put an OPI Key in browser code.
+Everything authenticates with an OPI Key: from `opi login` in the CLI, or the `OPI_KEY` environment variable (the older `OPIKEY_KEY` still works). Never put an OPI Key in browser code.
 
 Documentation: https://opikey.ai/docs
 

@@ -11,9 +11,9 @@ const check={verdict:'allowed',tier:2,reason:'passed',ai:{used:true,why:'write'}
 const done:AiResult={result:'Sent.',calls:[{api:'resend',method:'POST',path:'/emails',status:200}],status:'done',usage,check};
 
 describe('client',()=>{
- it('reads OPIKEY_KEY, then OPIKEY, and keeps Opi as an alias',async()=>{const calls=server(()=>Response.json({secrets:[]}));vi.stubEnv('OPIKEY_KEY','from-new-var');await new OpiKey().listSecrets();expect(new Headers(calls[0]?.init.headers).get('authorization')).toBe('Bearer from-new-var');
-  vi.unstubAllEnvs();vi.stubEnv('OPIKEY_KEY','');vi.stubEnv('OPIKEY','from-old-var');await new Opi().listSecrets();expect(new Headers(calls[1]?.init.headers).get('authorization')).toBe('Bearer from-old-var');expect(Opi).toBe(OpiKey);});
- it('requires a key',()=>{vi.stubEnv('OPIKEY_KEY','');vi.stubEnv('OPIKEY','');expect(()=>new OpiKey()).toThrow(OpiAuthError);});
+ it('reads OPI_KEY first, then the older OPIKEY_KEY and OPIKEY, and keeps Opi as an alias',async()=>{const calls=server(()=>Response.json({secrets:[]}));vi.stubEnv('OPIKEY_KEY','older');vi.stubEnv('OPI_KEY','from-new-var');await new OpiKey().listSecrets();expect(new Headers(calls[0]?.init.headers).get('authorization')).toBe('Bearer from-new-var');
+  vi.unstubAllEnvs();vi.stubEnv('OPI_KEY','');vi.stubEnv('OPIKEY_KEY','');vi.stubEnv('OPIKEY','from-old-var');await new Opi().listSecrets();expect(new Headers(calls[1]?.init.headers).get('authorization')).toBe('Bearer from-old-var');expect(Opi).toBe(OpiKey);});
+ it('requires a key',()=>{vi.stubEnv('OPI_KEY','');vi.stubEnv('OPIKEY_KEY','');vi.stubEnv('OPIKEY','');expect(()=>new OpiKey()).toThrow(OpiAuthError);});
  it('refuses to run in browser code unless allowed',()=>{vi.stubGlobal('window',{});vi.stubGlobal('document',{});expect(()=>opi()).toThrow(/browser/);expect(()=>new OpiKey({key:'synthetic',allowBrowser:true})).not.toThrow();});
  it('exports the documented error names',()=>{expect(OpiKeyError).toBe(OpiError);expect(InsufficientCreditsError).toBe(OpiInsufficientCreditsError);});
 });

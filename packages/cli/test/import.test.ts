@@ -3,7 +3,7 @@ import {cli,type CliIO} from '../src/core';
 import {parseEnv,pickSecrets,detectService,mask,removeFromEnv} from '../src/envfile';
 import {SKILL_MD} from '../src/skill';
 afterEach(()=>vi.unstubAllGlobals());
-const KEY={OPIKEY_KEY:'synthetic-key'};
+const KEY={OPI_KEY:'synthetic-key'};
 type Call={url:string;init:RequestInit};
 function server(handler:(url:string,init:RequestInit)=>Response){const calls:Call[]=[];vi.stubGlobal('fetch',async(url:string,init:RequestInit)=>{calls.push({url,init});return handler(url,init);});return calls;}
 const body=(c:Call|undefined)=>JSON.parse(String(c?.init.body));
@@ -19,6 +19,7 @@ export OPENAI_API_KEY="sk-proj-abcdefghijklmnop"
 STRIPE_SECRET_KEY=sk_test_1234567890abcdef # test mode
 NEXT_PUBLIC_SUPABASE_URL=https://x.supabase.co
 OPIKEY_KEY=opk_synthetic_key
+OPI_KEY=opk_synthetic_key
 RESEND_API_KEY='re_123456789abc'
 DEBUG=true
 DATABASE_URL=postgres://user:pass@db.example.com:5432/app
@@ -28,7 +29,7 @@ describe('.env parsing',()=>{
  it('finds API keys and skips config, public and OPIKey values',()=>{const {secrets,skipped}=pickSecrets(parseEnv(ENV));
   expect(secrets.map(s=>[s.name,s.service])).toEqual([['OPENAI_API_KEY','openai'],['STRIPE_SECRET_KEY','stripe'],['RESEND_API_KEY','resend'],['DATABASE_URL',undefined]]);
   expect(secrets[1]?.value).toBe('sk_test_1234567890abcdef');expect(secrets[2]?.value).toBe('re_123456789abc');
-  expect(skipped.map(s=>s.name)).toEqual(expect.arrayContaining(['NODE_ENV','PORT','NEXT_PUBLIC_SUPABASE_URL','OPIKEY_KEY','DEBUG']));});
+  expect(skipped.map(s=>s.name)).toEqual(expect.arrayContaining(['NODE_ENV','PORT','NEXT_PUBLIC_SUPABASE_URL','OPIKEY_KEY','OPI_KEY','DEBUG']));});
  it('detects services from value prefixes',()=>{expect(detectService('X','sk-ant-abc')).toBe('anthropic');expect(detectService('X','ghp_abc')).toBe('github');expect(detectService('X','gsk_abc')).toBe('groq');});
  it('masks values and removes imported lines',()=>{expect(mask('sk-proj-abcdef')).toBe('sk-p••••');const entries=parseEnv(ENV);const out=removeFromEnv(ENV,entries,new Set(['OPENAI_API_KEY']));
   expect(out).not.toContain('sk-proj-');expect(out).toContain('PORT=3000');expect(out).toContain('OPIKey gateway');expect(out).not.toContain('opi run');

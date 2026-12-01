@@ -32,13 +32,13 @@ const HELP=`OPIKey CLI: AI-native API Gateway. Commands work as \`opi\` or \`opi
   opi skill show                   print the skill file
   opi usage                        this month's credits: left, used and where they went
 
-The OPI Key comes from OPIKEY_KEY (or OPIKEY) if set, otherwise from opi login. It's never read from an argument, so it stays out of your shell history.`;
+The OPI Key comes from OPI_KEY if set (the older OPIKEY_KEY and OPIKEY also work), otherwise from opi login. It's never read from an argument, so it stays out of your shell history.`;
 
 /** Value after a flag, or undefined. A flag never consumes another flag or anything after "--". */
 function flag(args:string[],name:string){const end=args.indexOf('--');const i=args.indexOf(name);if(i<0||(end>=0&&i>end))return undefined;const v=args[i+1];return v===undefined||v.startsWith('--')?undefined:v;}
 class UsageError extends Error{}
 /** Kept in step with package.json by a test. */
-export const VERSION='0.7.0';
+export const VERSION='0.7.1';
 const COMMANDS=new Set(['login','logout','whoami','apis','vault','import','skill','ai','call','usage','credits','help','--help','-h','version','--version','-v']);
 /** Commands that were removed with the features they used. */
 const REMOVED:Record<string,string>={
@@ -63,13 +63,15 @@ export function plainRequest(args:string[]){const end=args.findIndex(a=>a.starts
 export function deviceName(hostname:string|undefined){const host=(hostname??'').replace(/\.local$/i,'').replace(/[^\p{L}\p{N} ._-]/gu,'').trim().slice(0,40)||'this computer';return `CLI on ${host}`.slice(0,80);}
 
 export async function cli(args:string[],io:CliIO,environment:Record<string,string|undefined>,send:typeof fetch=fetch):Promise<number>{
- const base=secureBaseUrl(environment['OPIKEY_BASE_URL']??'https://opikey.ai');const command=args[0];
- const envKey=()=>environment['OPIKEY_KEY']||environment['OPIKEY']||'';
+ const base=secureBaseUrl(environment['OPI_BASE_URL']??environment['OPIKEY_BASE_URL']??'https://opikey.ai');const command=args[0];
+ /** The environment variable holding the key: OPI_KEY, or the older OPIKEY_KEY / OPIKEY. */
+ const envName=()=>(['OPI_KEY','OPIKEY_KEY','OPIKEY'] as const).find(name=>environment[name])??null;
+ const envKey=()=>{const name=envName();return name?environment[name]??'':'';};
  /** The saved key from `opi login`. A value saved by an older CLI (a session token) is ignored. */
  async function savedKey(){const value=(await io.read())?.trim()??'';if(!value)return '';if(!KEY_FORMAT.test(value)){io.err('Your saved sign-in is from an older version of the CLI. Run opi login to create an OPI Key for this computer.');return '';}return value;}
- /** The key in use: OPIKEY_KEY / OPIKEY, otherwise the one saved by opi login. Never read from an argument (it would end up in shell history). */
- async function resolveKey(){const fromEnv=envKey();if(fromEnv)return {key:fromEnv,source:'the OPIKEY_KEY environment variable'};const saved=await savedKey();if(saved)return {key:saved,source:'opi login'};return null;}
- async function keyClient(){const found=await resolveKey();if(!found)throw new UsageError('No OPI Key. Run opi login, or set the OPIKEY_KEY environment variable.');return new OpiKey({key:found.key,baseUrl:base});}
+ /** The key in use: OPI_KEY (or an older name), otherwise the one saved by opi login. Never read from an argument (it would end up in shell history). */
+ async function resolveKey(){const fromEnv=envKey();if(fromEnv)return {key:fromEnv,source:`the ${envName()} environment variable`};const saved=await savedKey();if(saved)return {key:saved,source:'opi login'};return null;}
+ async function keyClient(){const found=await resolveKey();if(!found)throw new UsageError('No OPI Key. Run opi login, or set the OPI_KEY environment variable.');return new OpiKey({key:found.key,baseUrl:base});}
 
  /** AI mode, with a typed confirmation before any previewed write runs. */
  async function ai(input:string,rest:string[]):Promise<number>{
@@ -102,7 +104,7 @@ export async function cli(args:string[],io:CliIO,environment:Record<string,strin
 
  /** Device sign-in that ends with a new OPI Key for this computer, saved to the keychain. The key is never printed. */
  async function login():Promise<number>{
-  const name=(environment['OPIKEY_DEVICE_NAME']?.trim()||deviceName(io.hostname)).slice(0,80);
+  const name=((environment['OPI_DEVICE_NAME']??environment['OPIKEY_DEVICE_NAME'])?.trim()||deviceName(io.hostname)).slice(0,80);
   const response=await checkResponse(await send(base+'/api/public/cli/device/start',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({device_name:name,grant:'opi_key'}),redirect:'manual'}));
   const data=await response.json() as {device_code:string;user_code:string;verification_uri:string;interval:number;expires_in:number};
   const verify=new URL(data.verification_uri);if(verify.origin!==base||verify.pathname!=='/cli/activate')throw new Error('Invalid verification page.');
@@ -116,7 +118,7 @@ export async function cli(args:string[],io:CliIO,environment:Record<string,strin
     if(!KEY_FORMAT.test(body.opi_key)){io.err('OPIKey returned an unexpected key format. Nothing was saved.');return 1;}
     await io.save(body.opi_key);
     io.out(`Signed in. Created the OPI Key "${body.key_name??name}" for this computer. Change its access or revoke it on the OPI Keys page.`);
-    if(envKey())io.err('Note: OPIKEY_KEY is set in this shell, and it takes precedence over the key from opi login.');
+    if(envKey())io.err(`Note: ${envName()} is set in this shell, and it takes precedence over the key from opi login.`);
     return 0;}
    if(result.ok&&body.access_token){io.err('OPIKey returned an old-style session instead of an OPI Key. Update to the latest CLI, or try again later.');return 1;}
    const code=body.error?.code;if(code==='slow_down'){interval+=5000;continue;}if(code==='authorization_pending')continue;
@@ -124,10 +126,10 @@ export async function cli(args:string[],io:CliIO,environment:Record<string,strin
   io.err('The sign-in request expired. Run opi login again.');return 1;
  }
 
- /** Revoke the key saved by opi login and forget it. Keys from OPIKEY_KEY are never revoked here. */
+ /** Revoke the key saved by opi login and forget it. Keys from OPI_KEY (or older names) are never revoked here. */
  async function logout():Promise<number>{
   const saved=await savedKey();
-  if(!saved){await io.clear();io.out('Not signed in on this computer.');if(envKey())io.err('OPIKEY_KEY is still set in this shell. Unset it yourself if you want; revoke that key on the OPI Keys page.');return 0;}
+  if(!saved){await io.clear();io.out('Not signed in on this computer.');if(envKey())io.err(`${envName()} is still set in this shell.`+' Unset it yourself if you want; revoke that key on the OPI Keys page.');return 0;}
   let revoked=false;try{await new OpiKey({key:saved,baseUrl:base}).revokeThisKey();revoked=true;}catch(error){if(error instanceof OpiAuthError)revoked=true;else{io.err(`Couldn't revoke the key${error instanceof OpiError?` (${error.code})`:''}. It was removed from this computer; revoke it on the OPI Keys page to be sure.`);}}
   await io.clear();io.out(revoked?'Signed out. The OPI Key for this computer was revoked.':'Signed out on this computer.');return revoked?0:1;
  }
@@ -202,7 +204,7 @@ export async function cli(args:string[],io:CliIO,environment:Record<string,strin
   const target=SKILL_TARGETS[agent];const path=files.join(files.home,...target.path);
   await files.write(path,SKILL_MD);
   io.out(`Installed the OPIKey skill for ${target.label} at ${path}`);
-  io.err(`Restart ${target.label}, then ask it something like "use OPIKey to list my APIs". It uses the key from opi login${envKey()?' (or OPIKEY_KEY)':''}.`);
+  io.err(`Restart ${target.label}, then ask it something like "use OPIKey to list my APIs". It uses the key from opi login${envKey()?` (or ${envName()})`:''}.`);
   if(!envKey()&&!(await savedKey()))io.err('No OPI Key on this computer yet. Run opi login first.');
   return 0;
  }
@@ -216,7 +218,7 @@ export async function cli(args:string[],io:CliIO,environment:Record<string,strin
  if(command==='import')return await importEnv();
  if(command==='skill')return await skill();
 
- if(command==='whoami'){const found=await resolveKey();if(!found)throw new UsageError('No OPI Key. Run opi login, or set the OPIKEY_KEY environment variable.');const k=await new OpiKey({key:found.key,baseUrl:base}).whoami();
+ if(command==='whoami'){const found=await resolveKey();if(!found)throw new UsageError('No OPI Key. Run opi login, or set the OPI_KEY environment variable.');const k=await new OpiKey({key:found.key,baseUrl:base}).whoami();
   io.out(`${k.name}\t${k.prefix}…`);io.out(`from\t${found.source}`);io.out(`APIs\t${k.access==='all'?'all APIs in your Vault':k.apis.join(', ')||'none yet'}`);io.out(`firewall\t${k.firewall_level}`);io.out(`AI writes\t${k.ai_writes}`);io.out(`expires\t${k.expires_at??'never'}`);return 0;}
 
  if(command==='apis'||command==='vault'){const list=await (await keyClient()).listSecrets();if(!list.length)io.err('This key can\'t use any APIs yet. Add APIs to your Vault, or choose them on the key\'s page.');for(const s of list)io.out(`${s.name}\t${s.service}\t${s.environment}${s.gateway_ready?'':'\t(no base URL yet: add one in the Vault to call it through the gateway)'}`);return 0;}

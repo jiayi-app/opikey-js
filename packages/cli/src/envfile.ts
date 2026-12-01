@@ -27,7 +27,7 @@ export function parseEnv(text:string):EnvEntry[]{
 function findClose(body:string,q:string){for(let j=0;j<body.length;j++){if(body[j]==='\\'&&q==='"'){j++;continue;}if(body[j]===q)return j;}return -1;}
 
 /** Variables that are never secrets, or are public by design. */
-const NOT_SECRET=new Set(['NODE_ENV','PORT','HOST','HOSTNAME','DEBUG','LOG_LEVEL','TZ','CI','ENV','ENVIRONMENT','OPIKEY_KEY','OPIKEY','OPIKEY_BASE_URL']);
+const NOT_SECRET=new Set(['NODE_ENV','PORT','HOST','HOSTNAME','DEBUG','LOG_LEVEL','TZ','CI','ENV','ENVIRONMENT','OPI_KEY','OPI_BASE_URL','OPIKEY_KEY','OPIKEY','OPIKEY_BASE_URL']);
 const PUBLIC_PREFIX=/^(NEXT_PUBLIC_|VITE_|PUBLIC_|EXPO_PUBLIC_|REACT_APP_|NUXT_PUBLIC_|GATSBY_)/;
 const SECRET_NAME=/(KEY|TOKEN|SECRET|PASSWORD|PASSWD|PASS|PWD|DSN|AUTH|CREDENTIAL|PRIVATE|SIGNING)/i;
 
@@ -59,7 +59,7 @@ export function pickSecrets(entries:EnvEntry[],all=false):{secrets:Candidate[];s
  for(const e of entries){
   const name=e.name.toUpperCase();const service=detectService(e.name,e.value);const base={name:e.name,value:e.value,...(service?{service}:{})};
   if(!e.value){skipped.push({...base,reason:'empty'});continue;}
-  if(name.startsWith('OPIKEY')){skipped.push({...base,reason:'OPIKey\'s own setting'});continue;}
+  if(name.startsWith('OPIKEY')||name.startsWith('OPI_')){skipped.push({...base,reason:'OPIKey\'s own setting'});continue;}
   if(!/^[A-Za-z0-9_.-]{1,64}$/.test(e.name)){skipped.push({...base,reason:'name too long or unsupported'});continue;}
   if(all){secrets.push(base);continue;}
   if(NOT_SECRET.has(name)){skipped.push({...base,reason:'not a secret'});continue;}

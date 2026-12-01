@@ -17,7 +17,7 @@ The binary is `opi`, also available as `opikey`.
 - `opi logout` revokes that key and removes it from this computer.
 - `opi whoami` shows which key is in use, where it came from, and what it can do.
 
-For CI and scripts, set `OPIKEY_KEY` instead (the older `OPIKEY` also works). A key in the environment takes precedence over the one from `opi login`. The key is never read from an argument, so it stays out of your shell history.
+For CI and scripts, set `OPI_KEY` instead (the older `OPIKEY_KEY` and `OPIKEY` also work). A key in the environment takes precedence over the one from `opi login`. The key is never read from an argument, so it stays out of your shell history.
 
 ## Commands
 
@@ -75,6 +75,10 @@ This writes `SKILL.md` to the agent's personal skills folder:
 | Hermes Agent | `~/.hermes/skills/opikey/` |
 
 Restart the agent. It then runs `opi` commands with the key from `opi login`, and stops for your confirmation before risky writes. The skill contains no key. Step-by-step setup for each tool, including app builders like Lovable, Replit and Base44, is at [opikey.ai/connect/integrations](https://opikey.ai/connect/integrations).
+
+## New in 0.7.1
+
+- The key variable is now `OPI_KEY` (and `OPI_BASE_URL`). The older `OPIKEY_KEY`, `OPIKEY` and `OPIKEY_BASE_URL` still work.
 
 ## New in 0.7
 

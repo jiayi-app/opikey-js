@@ -113,7 +113,7 @@ function isBrowser(){const g=globalThis as {window?:unknown;document?:unknown};r
 // Client
 // ---------------------------------------------------------------------------
 export type OpiKeyOptions={
- /** Your OPI Key. Defaults to the OPIKEY_KEY environment variable (or OPIKEY). */
+ /** Your OPI Key. Defaults to the OPI_KEY environment variable (the older OPIKEY_KEY and OPIKEY also work). */
  key?:string;
  baseUrl?:string;
  /** OPI Keys belong on servers and in agents, never in browser code. Set this only if the key allows your site's origin. */
@@ -125,7 +125,7 @@ export class OpiKey{
  #key:string;readonly baseUrl:string;
  constructor(options:OpiKeyOptions={}){
   if(isBrowser()&&!options.allowBrowser)throw new OpiError('browser_origin_blocked',0,safeMessages['browser_origin_blocked']);
-  this.#key=options.key??(env()?.['OPIKEY_KEY']||env()?.['OPIKEY']||'');if(!this.#key)throw new OpiAuthError('missing_key',401,'An OPI Key is required. Pass { key } or set OPIKEY_KEY.');
+  this.#key=options.key??(env()?.['OPI_KEY']||env()?.['OPIKEY_KEY']||env()?.['OPIKEY']||'');if(!this.#key)throw new OpiAuthError('missing_key',401,'An OPI Key is required. Pass { key } or set OPI_KEY.');
   this.baseUrl=secureBaseUrl(options.baseUrl??'https://opikey.ai');
  }
  toString(){return 'OpiKey { key: [hidden] }';}

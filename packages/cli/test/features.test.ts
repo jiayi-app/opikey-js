@@ -5,7 +5,7 @@ const ID='10000000-0000-4000-8000-000000000001';
 function fixture(answer:string|null|undefined=undefined){const out:string[]=[];const err:string[]=[];const io:CliIO={out:t=>out.push(t),err:t=>err.push(t),read:async()=>'opc_synthetic',save:async()=>undefined,clear:async()=>undefined,open:()=>undefined,run:vi.fn(async()=>0),...(answer!==undefined?{prompt:vi.fn(async()=>answer)}:{})};return {io,out,err};}
 type Call={url:string;init:RequestInit};
 function server(handler:(url:string,init:RequestInit)=>Response){const calls:Call[]=[];vi.stubGlobal('fetch',async(url:string,init:RequestInit)=>{calls.push({url,init});return handler(url,init);});return calls;}
-const KEY={OPIKEY_KEY:'synthetic-key'};
+const KEY={OPI_KEY:'synthetic-key'};
 const usage={api_calls:1,model:'google/gemini-3.1-flash-lite',input_tokens:1520,output_tokens:310,model_cost_usd:0.00084,ai_credits:21,call_credits:13,total_credits:34};
 const check={verdict:'allowed',tier:2,reason:'passed',ai:{used:true,why:'task'}};
 const done={result:'Sent the receipt.',calls:[{api:'resend',method:'POST',path:'/emails',status:200}],status:'done',usage,check};
@@ -33,8 +33,9 @@ describe('AI mode',()=>{
   expect(await cli(['email every customer'],io,KEY)).toBe(1);expect(out).toEqual(['Sent the receipt.']);expect(err.join('\n')).toContain('POST resend/emails → 200');expect(err.join('\n')).toContain('round_limit');
   const f=fixture();server(()=>Response.json({...done,status:'failed',calls:[],reason:'ai_plan_invalid'}));expect(await cli(['do the thing'],f.io,KEY)).toBe(1);expect(f.err.join()).toContain('ai_plan_invalid');});
  it('shows safe error codes, e.g. out of credits',async()=>{const {io,err}=fixture();server(()=>Response.json({error:{code:'insufficient_credits'}},{status:402}));expect(await cli(['ai','hello there'],io,KEY)).toBe(1);expect(err.join()).toContain('insufficient_credits');});
- it('requires OPIKEY_KEY and never reads a key from arguments',async()=>{const {io,err}=fixture();expect(await cli(['ai','hello there','--key','opk_live_secret'],io,{})).toBe(64);expect(err.join()).toContain('OPIKEY_KEY');});
- it('accepts the older OPIKEY variable',async()=>{const {io}=fixture();const calls=server(()=>Response.json(done));await cli(['hello there'],io,{OPIKEY:'old-name'});expect(new Headers(calls[0]?.init.headers).get('authorization')).toBe('Bearer old-name');});
+ it('requires OPI_KEY and never reads a key from arguments',async()=>{const {io,err}=fixture();expect(await cli(['ai','hello there','--key','opk_live_secret'],io,{})).toBe(64);expect(err.join()).toContain('OPI_KEY');});
+ it('accepts the older OPIKEY_KEY and OPIKEY variables',async()=>{const {io}=fixture();const calls=server(()=>Response.json(done));await cli(['hello there'],io,{OPIKEY_KEY:'older-name'});expect(new Headers(calls[0]?.init.headers).get('authorization')).toBe('Bearer older-name');});
+ it('accepts the oldest OPIKEY variable',async()=>{const {io}=fixture();const calls=server(()=>Response.json(done));await cli(['hello there'],io,{OPIKEY:'old-name'});expect(new Headers(calls[0]?.init.headers).get('authorization')).toBe('Bearer old-name');});
 });
 
 describe('exact calls and usage',()=>{

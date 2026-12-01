@@ -10,7 +10,7 @@ npm install @opikey/sdk
 
 ```ts
 import { OpiKey } from '@opikey/sdk';
-const opi = new OpiKey(); // reads OPIKEY_KEY; or new OpiKey({ key })
+const opi = new OpiKey(); // reads OPI_KEY; or new OpiKey({ key })
 ```
 
 OPI Keys belong on servers and in agents. The constructor refuses to run in browser code unless you pass `allowBrowser: true` for a key that allows your site's origin.
@@ -102,6 +102,10 @@ Every error extends `OpiError` (also exported as `OpiKeyError`), with a safe `co
 | `OpiTimeoutError` | A wait timed out |
 
 Never log native fetch errors, request or response bodies, or credentials. Base URLs require HTTPS, except `http://localhost` for development.
+
+## New in 0.5.1
+
+- The key variable is now `OPI_KEY`. `OPIKEY_KEY` and `OPIKEY` still work.
 
 ## Upgrading from 0.4
 

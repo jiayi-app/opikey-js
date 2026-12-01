@@ -25,14 +25,14 @@ describe('opi login',()=>{
 describe('opi logout',()=>{
  it('revokes the saved key with the key itself, then forgets it',async()=>{const {io,out,stored}=fixture(KEY);const calls=server(()=>Response.json({revoked:true}));expect(await cli(['logout'],io,{})).toBe(0);expect(calls[0]?.url).toBe('https://opikey.ai/api/public/v1/key/revoke');expect(new Headers(calls[0]?.init.headers).get('authorization')).toBe(`Bearer ${KEY}`);expect(stored()).toBeNull();expect(out.join()).toContain('revoked');});
  it('treats an already-revoked key as signed out',async()=>{const {io,stored}=fixture(KEY);server(()=>Response.json({error:{code:'invalid_key'}},{status:401}));expect(await cli(['logout'],io,{})).toBe(0);expect(stored()).toBeNull();});
- it('never revokes a key from OPIKEY_KEY',async()=>{const {io,err}=fixture();const calls=server(()=>Response.json({}));expect(await cli(['logout'],io,{OPIKEY_KEY:KEY})).toBe(0);expect(calls).toHaveLength(0);expect(err.join()).toContain('OPIKEY_KEY is still set');});
+ it('never revokes a key from OPI_KEY',async()=>{const {io,err}=fixture();const calls=server(()=>Response.json({}));expect(await cli(['logout'],io,{OPI_KEY:KEY})).toBe(0);expect(calls).toHaveLength(0);expect(err.join()).toContain('OPI_KEY is still set');});
  it('still forgets the key when revoking fails',async()=>{const {io,err,stored}=fixture(KEY);server(()=>Response.json({error:{code:'rate_limited'}},{status:429}));expect(await cli(['logout'],io,{})).toBe(1);expect(stored()).toBeNull();expect(err.join()).toContain('revoke it on the OPI Keys page');});
 });
 
 describe('which key is used',()=>{
- it('prefers OPIKEY_KEY over the saved key, and reports the source',async()=>{const {io,out}=fixture('opk_live_'+'b'.repeat(64));const calls=server(()=>Response.json({id:ID,name:'CI',prefix:'opk_live_aaaa',access:'selected',apis:['openai'],firewall_level:'strict',ai_writes:'preview',expires_at:null}));
-  expect(await cli(['whoami'],io,{OPIKEY_KEY:KEY})).toBe(0);expect(calls[0]?.url).toBe('https://opikey.ai/api/public/v1/key');expect(new Headers(calls[0]?.init.headers).get('authorization')).toBe(`Bearer ${KEY}`);
-  expect(out).toEqual(['CI\topk_live_aaaa…','from\tthe OPIKEY_KEY environment variable','APIs\topenai','firewall\tstrict','AI writes\tpreview','expires\tnever']);});
+ it('prefers OPI_KEY over the saved key, and reports the source',async()=>{const {io,out}=fixture('opk_live_'+'b'.repeat(64));const calls=server(()=>Response.json({id:ID,name:'CI',prefix:'opk_live_aaaa',access:'selected',apis:['openai'],firewall_level:'strict',ai_writes:'preview',expires_at:null}));
+  expect(await cli(['whoami'],io,{OPI_KEY:KEY,OPIKEY_KEY:'opk_live_'+'c'.repeat(64)})).toBe(0);expect(calls[0]?.url).toBe('https://opikey.ai/api/public/v1/key');expect(new Headers(calls[0]?.init.headers).get('authorization')).toBe(`Bearer ${KEY}`);
+  expect(out).toEqual(['CI\topk_live_aaaa…','from\tthe OPI_KEY environment variable','APIs\topenai','firewall\tstrict','AI writes\tpreview','expires\tnever']);});
  it('uses the key from opi login when no variable is set',async()=>{const {io}=fixture(KEY);const calls=server(()=>Response.json({secrets:[{name:'openai',service:'OpenAI',environment:'production',gateway_ready:true}]}));await cli(['apis'],io,{});expect(new Headers(calls[0]?.init.headers).get('authorization')).toBe(`Bearer ${KEY}`);});
  it('ignores a session token saved by an older CLI and says how to fix it',async()=>{const {io,err}=fixture('opc_old_session');const calls=server(()=>Response.json({}));expect(await cli(['usage'],io,{})).toBe(64);expect(calls).toHaveLength(0);expect(err.join('\n')).toContain('older version of the CLI');});
 });
