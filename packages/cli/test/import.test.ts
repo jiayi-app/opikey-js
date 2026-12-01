@@ -18,7 +18,7 @@ PORT=3000
 export OPENAI_API_KEY="sk-proj-abcdefghijklmnop"
 STRIPE_SECRET_KEY=sk_test_1234567890abcdef # test mode
 NEXT_PUBLIC_SUPABASE_URL=https://x.supabase.co
-OPIKEY_KEY=opk_synthetic_key
+OPIKEY_KEY=opi_synthetic_key
 RESEND_API_KEY='re_123456789abc'
 DEBUG=true
 DATABASE_URL=postgres://user:pass@db.example.com:5432/app
@@ -85,5 +85,5 @@ describe('opi skill',()=>{
    const {io,written,out}=fixture({});expect(await cli(['skill','install','--agent',agent],io,KEY)).toBe(0);expect(written[path]).toBe(SKILL_MD);expect(out[0]).toContain(path);}});
  it('prints the skill and rejects an unknown agent',async()=>{const {io,out}=fixture({});expect(await cli(['skill','show'],io,{})).toBe(0);expect(out[0]).toContain('name: opikey');
   const bad=fixture({});expect(await cli(['skill','install','--agent','cursor'],bad.io,{})).toBe(64);expect(Object.keys(bad.written)).toHaveLength(0);});
- it('the skill never contains a key',()=>{expect(SKILL_MD).not.toMatch(/opk_[A-Za-z0-9]{8}/);expect(SKILL_MD).toMatch(/^---\nname: opikey\ndescription: /);});
+ it('the skill never contains a key',()=>{expect(SKILL_MD).not.toMatch(/op[ik]_[A-Za-z0-9]{8}/);expect(SKILL_MD).toMatch(/^---\nname: opikey\ndescription: /);});
 });

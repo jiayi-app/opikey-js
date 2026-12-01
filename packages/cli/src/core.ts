@@ -45,7 +45,8 @@ const REMOVED:Record<string,string>={
  run:'Fetch mode was removed: secret values never leave OPIKey. Call APIs through the gateway with OPIKEY_KEY instead (opi call, the SDK, or HTTPS). See opikey.ai/docs.',
 };
 const METHODS=new Set(['GET','HEAD','POST','PUT','PATCH','DELETE','OPTIONS']);
-const KEY_FORMAT=/^opk_[A-Za-z0-9_]{8,200}$/;
+/** OPI Keys start with opi_ (new) or opk_ (created before the rename, still valid). */
+const KEY_FORMAT=/^op[ik]_[A-Za-z0-9_]{8,200}$/;
 const n=(value:number)=>value.toLocaleString('en-US');
 
 /** One line about what a request used, for stderr. */

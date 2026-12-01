@@ -2,7 +2,8 @@ import {afterEach,describe,expect,it,vi} from 'vitest';
 import {readFileSync} from 'node:fs';
 import {cli,deviceName,VERSION,type CliIO} from '../src/core';
 afterEach(()=>vi.unstubAllGlobals());
-const KEY='opk_live_'+'a'.repeat(64);
+const KEY='opi_live_'+'a'.repeat(64);
+const LEGACY='opk_live_'+'c'.repeat(64);
 const ID='10000000-0000-4000-8000-000000000001';
 function fixture(saved:string|null=null){let stored=saved;const out:string[]=[];const err:string[]=[];const io:CliIO={hostname:'MacBook.local',out:t=>out.push(t),err:t=>err.push(t),read:async()=>stored,save:vi.fn(async(v:string)=>{stored=v;}),clear:vi.fn(async()=>{stored=null;}),open:vi.fn()};return {io,out,err,stored:()=>stored};}
 type Call={url:string;init:RequestInit};
@@ -19,6 +20,8 @@ describe('opi login',()=>{
  it('refuses a verification page on another site',async()=>{const {io}=fixture();server(()=>Response.json({...start,verification_uri:'https://evil.example/cli/activate'}));await expect(cli(['login'],io,{},fetch)).rejects.toThrow('Invalid verification page');});
  it('saves nothing when denied',async()=>{const {io,err,stored}=fixture();server(url=>url.endsWith('/device/start')?Response.json(start):Response.json({error:{code:'access_denied'}},{status:400}));expect(await cli(['login'],io,{},fetch)).toBe(1);expect(stored()).toBeNull();expect(err.join()).toContain('No key was created');});
  it('rejects an old-style session or a malformed key',async()=>{for(const reply of [{access_token:'opc_session'},{opi_key:'not-a-key'}]){const {io,stored}=fixture();server(url=>url.endsWith('/device/start')?Response.json(start):Response.json(reply));expect(await cli(['login'],io,{},fetch)).toBe(1);expect(stored()).toBeNull();}});
+ it('saves a new opi_ key from login and still accepts a legacy opk_ key',async()=>{for(const key of [KEY,LEGACY]){const {io,stored}=fixture();server(url=>url.endsWith('/device/start')?Response.json(start):Response.json({opi_key:key,key_id:ID,key_name:'CLI on MacBook'}));expect(await cli(['login'],io,{},fetch)).toBe(0);expect(stored()).toBe(key);}
+  const {io}=fixture(LEGACY);const calls=server(()=>Response.json({secrets:[]}));await cli(['apis'],io,{});expect(new Headers(calls[0]?.init.headers).get('authorization')).toBe(`Bearer ${LEGACY}`);});
  it('names keys safely',()=>{expect(deviceName('MacBook.local')).toBe('CLI on MacBook');expect(deviceName('')).toBe('CLI on this computer');expect(deviceName('<script>')).toBe('CLI on script');});
 });
 
@@ -30,9 +33,9 @@ describe('opi logout',()=>{
 });
 
 describe('which key is used',()=>{
- it('prefers OPIKEY_KEY over the saved key, and reports the source',async()=>{const {io,out}=fixture('opk_live_'+'b'.repeat(64));const calls=server(()=>Response.json({id:ID,name:'CI',prefix:'opk_live_aaaa',access:'selected',apis:['openai'],firewall_level:'strict',ai_writes:'preview',expires_at:null}));
+ it('prefers OPIKEY_KEY over the saved key, and reports the source',async()=>{const {io,out}=fixture('opk_live_'+'b'.repeat(64));const calls=server(()=>Response.json({id:ID,name:'CI',prefix:'opi_live_aaaa',access:'selected',apis:['openai'],firewall_level:'strict',ai_writes:'preview',expires_at:null}));
   expect(await cli(['whoami'],io,{OPIKEY_KEY:KEY})).toBe(0);expect(calls[0]?.url).toBe('https://opikey.ai/api/public/v1/key');expect(new Headers(calls[0]?.init.headers).get('authorization')).toBe(`Bearer ${KEY}`);
-  expect(out).toEqual(['CI\topk_live_aaaa…','from\tthe OPIKEY_KEY environment variable','APIs\topenai','firewall\tstrict','AI writes\tpreview','expires\tnever']);});
+  expect(out).toEqual(['CI\topi_live_aaaa…','from\tthe OPIKEY_KEY environment variable','APIs\topenai','firewall\tstrict','AI writes\tpreview','expires\tnever']);});
  it('uses the key from opi login when no variable is set',async()=>{const {io}=fixture(KEY);const calls=server(()=>Response.json({secrets:[{name:'openai',service:'OpenAI',environment:'production',gateway_ready:true}]}));await cli(['apis'],io,{});expect(new Headers(calls[0]?.init.headers).get('authorization')).toBe(`Bearer ${KEY}`);});
  it('ignores a session token saved by an older CLI and says how to fix it',async()=>{const {io,err}=fixture('opc_old_session');const calls=server(()=>Response.json({}));expect(await cli(['usage'],io,{})).toBe(64);expect(calls).toHaveLength(0);expect(err.join('\n')).toContain('older version of the CLI');});
 });

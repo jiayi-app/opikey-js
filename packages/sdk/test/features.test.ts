@@ -52,7 +52,7 @@ describe('usage',()=>{
 });
 
 describe('this key',()=>{
- it('whoami reads the key\'s own settings',async()=>{const info={id:ID,name:'CLI on MacBook',prefix:'opk_live_ab12',access:'all',apis:['openai','stripe'],firewall_level:'standard',ai_writes:'auto',expires_at:null};const calls=server(()=>Response.json(info));expect(await opi().whoami()).toEqual(info);expect(calls[0]?.url).toBe('https://opikey.ai/api/public/v1/key');});
+ it('whoami reads the key\'s own settings',async()=>{const info={id:ID,name:'CLI on MacBook',prefix:'opi_live_ab12',access:'all',apis:['openai','stripe'],firewall_level:'standard',ai_writes:'auto',expires_at:null};const calls=server(()=>Response.json(info));expect(await opi().whoami()).toEqual(info);expect(calls[0]?.url).toBe('https://opikey.ai/api/public/v1/key');});
  it('revokeThisKey revokes the calling key only',async()=>{const calls=server(()=>Response.json({revoked:true}));await opi().revokeThisKey();expect(calls[0]?.url).toBe('https://opikey.ai/api/public/v1/key/revoke');expect(calls[0]?.init.method).toBe('POST');expect(new Headers(calls[0]?.init.headers).get('authorization')).toBe('Bearer synthetic');});
 });
 
