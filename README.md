@@ -5,7 +5,7 @@ Official JavaScript/TypeScript tools for [OPIKey](https://opikey.ai), the AI-nat
 | Package | What it does |
 |---|---|
 | [`@opikey/sdk`](packages/sdk) | `opi.ai()` for plain-language requests, `opi.call()` for exact calls, `opi.usage()` for credits, `opi.whoami()`, and fetch-mode secret loading. |
-| [`@opikey/cli`](packages/cli) | `opi login` (creates a revocable OPI Key for this computer), `opi "request"` (AI mode), `opi call`, `opi apis`, `opi usage` and `opi run`. The binary is `opi`, also available as `opikey`. |
+| [`@opikey/cli`](packages/cli) | `opi login` (creates a revocable OPI Key for this computer), `opi "request"` (AI mode), `opi call`, `opi apis`, `opi usage` and `opi import`. The binary is `opi`, also available as `opikey`. |
 
 ```bash
 npm install @opikey/sdk

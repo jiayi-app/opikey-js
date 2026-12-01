@@ -24,7 +24,7 @@ export type CallInput={api:string;method?:HttpMethod;path:string;body?:unknown;q
 /** An exact call through the gateway. `response` is the provider's response, unchanged. */
 export type CallResult={response:Response;status:number;ok:boolean;check:Check|null;usage:Usage|null;creditsCharged:number|null};
 
-/** One secret to add to the Vault. `name` is kept as-is (e.g. OPENAI_API_KEY) so `loadSecrets()` and `opi run` give programs the same variable names. */
+/** One secret to add to the Vault. `name` is kept as-is (e.g. OPENAI_API_KEY) so it matches the variable your code used before. */
 export type ImportSecret={name:string;value:string;service?:string;base_url?:string};
 export type ImportResult={imported:{name:string;service:string|null;gateway_ready:boolean}[];skipped:{name:string;reason:'exists'|'invalid'|'not_allowed'|string}[]};
 /** This OPI Key's own settings (`GET /api/public/v1/key`). Never secret values. */
@@ -116,26 +116,35 @@ function isBrowser(){const g=globalThis as {window?:unknown;document?:unknown};r
 // ---------------------------------------------------------------------------
 // Client
 // ---------------------------------------------------------------------------
+/** Kept in step with package.json by a test. Sent in the User-Agent so OPIKey can show which client made a call. */
+export const SDK_VERSION='0.6.0';
+/** A short, safe label for the agent or app making calls (shown live on the project page). Letters, numbers, space . _ - only, up to 40. */
+export function agentLabel(value:string|undefined|null){const v=(value??'').replace(/[^A-Za-z0-9 ._-]/g,'').trim().slice(0,40);return v||undefined;}
 export type OpiKeyOptions={
  /** Your OPI Key. Defaults to the OPIKEY_KEY environment variable (or OPIKEY). */
  key?:string;
  baseUrl?:string;
  /** OPI Keys belong on servers and in agents, never in browser code. Set this only if the key allows your site's origin. */
  allowBrowser?:boolean;
+ /** Which agent or app is calling, e.g. "claude-code" or "billing-worker". Defaults to OPIKEY_AGENT. Shown on the project's Live tab; it is a label, not a permission. */
+ agent?:string;
+ /** Product token placed before the SDK's own in the User-Agent (used by @opikey/cli). */
+ client?:string;
 };
 
 /** OPIKey client. Every request authenticates with your OPI Key. */
 export class OpiKey{
- #key:string;readonly baseUrl:string;
+ #key:string;readonly baseUrl:string;#agent:string|undefined;#client:string|undefined;
  constructor(options:OpiKeyOptions={}){
   if(isBrowser()&&!options.allowBrowser)throw new OpiError('browser_origin_blocked',0,safeMessages['browser_origin_blocked']);
   this.#key=options.key??(env()?.['OPIKEY_KEY']||env()?.['OPIKEY']||'');if(!this.#key)throw new OpiAuthError('missing_key',401,'An OPI Key is required. Pass { key } or set OPIKEY_KEY.');
   this.baseUrl=secureBaseUrl(options.baseUrl??'https://opikey.ai');
+  this.#agent=agentLabel(options.agent??env()?.['OPIKEY_AGENT']);this.#client=options.client?.replace(/[^\x21-\x7e ]/g,'').slice(0,80)||undefined;
  }
  toString(){return 'OpiKey { key: [hidden] }';}
  toJSON(){return {baseUrl:this.baseUrl,key:'[hidden]'};}
  [Symbol.for('nodejs.util.inspect.custom')](){return this.toString();}
- #send(path:string,init:RequestInit={}){const headers=new Headers(init.headers);headers.set('authorization',`Bearer ${this.#key}`);return globalThis.fetch(this.baseUrl+path,{...init,headers,redirect:'manual'});}
+ #send(path:string,init:RequestInit={}){const headers=new Headers(init.headers);headers.set('authorization',`Bearer ${this.#key}`);if(!isBrowser())headers.set('user-agent',`${this.#client?this.#client+' ':''}opikey-sdk/${SDK_VERSION}`);if(this.#agent)headers.set('x-opi-agent',this.#agent);return globalThis.fetch(this.baseUrl+path,{...init,headers,redirect:'manual'});}
  async #request(path:string,init:RequestInit={}){return checkResponse(await this.#send(path,init));}
  async #json<T>(path:string,init:RequestInit={}):Promise<T>{return (await this.#request(path,init)).json() as Promise<T>;}
 
@@ -189,8 +198,11 @@ export class OpiKey{
  fetch(api:string,path:string,init:RequestInit={}){return this.#request(apiPath(api,path),init);}
  /** Names and metadata of the APIs and secrets this key can use. Never values. */
  async listSecrets():Promise<SecretMetadata[]>{return (await this.#json<{secrets:SecretMetadata[]}>('/api/public/secrets')).secrets;}
- /** Fetch mode: load granted secret values into an environment object (process.env by default). Never overrides existing values unless `override` is set. */
- async loadSecrets(options:{target?:Record<string,string|undefined>;override?:boolean;only?:string[]}={}):Promise<string[]>{const target=options.target??env();if(!target)throw new OpiError('target_required',0,'Provide a target object in this runtime.');const payload=await this.#json<{secrets:Record<string,unknown>}>('/api/public/secrets-fetch');const loaded:string[]=[];for(const {secret,env:name,value}of envEntries(payload.secrets)){if((options.only&&!options.only.includes(secret)&&!options.only.includes(name))||(!options.override&&Object.hasOwn(target,name)))continue;target[name]=value;loaded.push(name);}return loaded;}
+ /**
+  * @deprecated Fetch mode was removed: secret values never leave OPIKey. Always throws `feature_removed`.
+  * Call APIs through the gateway instead with `call()` or `fetch()`, authenticated by OPIKEY_KEY.
+  */
+ async loadSecrets(_options:{target?:Record<string,string|undefined>;override?:boolean;only?:string[]}={}):Promise<string[]>{throw new OpiError('feature_removed',410,'Fetch mode was removed: secret values never leave OPIKey. Call APIs through the gateway with opi.call() or opi.fetch().');}
  /** @deprecated Use `usage()`. */
  credits():Promise<Credits>{return this.#json<Credits>('/api/public/credits');}
  /** Wait until the owner approves or denies a held request. Returns the final status. */
