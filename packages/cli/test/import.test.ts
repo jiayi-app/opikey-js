@@ -87,3 +87,28 @@ describe('opi skill',()=>{
   const bad=fixture({});expect(await cli(['skill','install','--agent','cursor'],bad.io,{})).toBe(64);expect(Object.keys(bad.written)).toHaveLength(0);});
  it('the skill never contains a key',()=>{expect(SKILL_MD).not.toMatch(/opk_[A-Za-z0-9]{8}/);expect(SKILL_MD).toMatch(/^---\nname: opikey\ndescription: /);});
 });
+
+describe('one-line import (no key yet)',()=>{
+ const KEY_NEW='opk_live_'+'b'.repeat(64);
+ const start={device_code:'dev_1',user_code:'ABCD-EFGH',verification_uri:'https://opikey.ai/cli/activate',interval:0,expires_in:60};
+ it('signs in with the key names on the approval page, then imports without asking again',async()=>{
+  const {io,out,err}=fixture({'/app/.env':ENV},'no');
+  const calls=server(url=>url.endsWith('/device/start')?Response.json(start):url.endsWith('/device/token')?Response.json({opi_key:KEY_NEW,key_id:'k1',key_name:'CLI on this computer'}):Response.json({imported:[{name:'OPENAI_API_KEY',service:'openai',gateway_ready:true}],skipped:[]}));
+  const code=await cli(['import'],io,{},fetch);
+  const startBody=body(calls[0]);expect(startBody.grant).toBe('opi_key');expect(startBody.import_names).toEqual(['OPENAI_API_KEY','STRIPE_SECRET_KEY','RESEND_API_KEY','DATABASE_URL']);
+  expect(JSON.stringify(startBody)).not.toContain('sk-proj-');
+  expect(io.prompt).not.toHaveBeenCalled();
+  const importCall=calls.find(c=>!c.url.includes('/device/'));expect(new Headers(importCall?.init.headers).get('authorization')).toBe(`Bearer ${KEY_NEW}`);
+  expect(out.join('\n')).toContain('imported\tOPENAI_API_KEY');expect([...out,...err].join('\n')).not.toContain(KEY_NEW);expect(code).toBe(0);});
+ it('imports nothing when the sign-in is denied',async()=>{
+  const {io,err}=fixture({'/app/.env':ENV});
+  const calls=server(url=>url.endsWith('/device/start')?Response.json(start):Response.json({error:{code:'access_denied'}},{status:400}));
+  expect(await cli(['import'],io,{},fetch)).toBe(1);expect(calls.some(c=>!c.url.includes('/device/'))).toBe(false);expect(err.join()).toContain('No key was created');});
+ it('does not sign in when there is nothing to import',async()=>{
+  const {io}=fixture({'/app/.env':'PORT=3000\n'});const calls=server(()=>Response.json({}));
+  expect(await cli(['import'],io,{},fetch)).toBe(0);expect(calls).toHaveLength(0);});
+ it('still asks before importing with a key that was already saved',async()=>{
+  const {io}=fixture({'/app/.env':ENV},'no');const calls=server(()=>Response.json({}));
+  expect(await cli(['import'],io,KEY,fetch)).toBe(2);expect(io.prompt).toHaveBeenCalled();expect(calls).toHaveLength(0);});
+});
+

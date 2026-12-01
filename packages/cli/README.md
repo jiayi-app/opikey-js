@@ -2,6 +2,16 @@
 
 The command line for OPIKey, the AI-native API Gateway. Ask any API in plain language, make exact calls and move your API keys into your Vault, all with one OPI Key. Node 20+.
 
+Move your API keys in one line, from your project folder or from any coding agent with a terminal (Claude Code, Cursor, Codex…):
+
+```bash
+npx -y @opikey/cli import
+```
+
+It finds the API keys in your `.env` files, opens your browser to sign in (the page lists the key names it will import), then puts them in your Vault. Values are never printed.
+
+To install it:
+
 ```bash
 npm install --global @opikey/cli
 opi login      # approve a new OPI Key for this computer in your browser
@@ -41,7 +51,7 @@ Exit codes: 0 success, 1 request failed, blocked or only partly done, 2 waiting 
 
 ## Bring your API keys over: `opi import`
 
-Without a file, `opi import` checks `.env`, `.env.local`, `.env.development`, `.env.production`, `supabase/functions/.env` and `.dev.vars` in the current folder. Give a file (`opi import config/.env.staging`) to use only that one. It picks out the API keys and lists their names, services and files. Values are never printed or put in JSON. Nothing is sent until you type `yes` (or pass `--yes`).
+Without a file, `opi import` checks `.env`, `.env.local`, `.env.development`, `.env.production`, `supabase/functions/.env` and `.dev.vars` in the current folder. Give a file (`opi import config/.env.staging`) to use only that one. It picks out the API keys and lists their names, services and files. Values are never printed or put in JSON. Nothing is sent until you type `yes` (or pass `--yes`). If you aren't signed in yet, it signs you in first: the approval page in your browser lists the key names, and approving there is the go-ahead, so it doesn't ask again.
 
 ```bash
 opi import --dry-run --json   # names, files and warnings only. Needs no sign-in and sends nothing
@@ -75,6 +85,10 @@ This writes `SKILL.md` to the agent's personal skills folder:
 | Hermes Agent | `~/.hermes/skills/opikey/` |
 
 Restart the agent. It then runs `opi` commands with the key from `opi login`, and stops for your confirmation before risky writes. The skill contains no key. Step-by-step setup for each tool, including app builders like Lovable, Replit and Base44, is at [opikey.ai/connect/integrations](https://opikey.ai/connect/integrations).
+
+## New in 0.8
+
+- One-line import: `npx -y @opikey/cli import` signs you in if needed, then imports. The approval page opens with the code filled in and lists the key names it will import.
 
 ## New in 0.7.1
 

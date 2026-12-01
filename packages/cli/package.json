@@ -1,6 +1,6 @@
 {
   "name": "@opikey/cli",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "description": "OPIKey CLI for the AI-native API Gateway: plain-language AI mode requests, exact API calls, usage and moving your .env keys into your Vault, all with one OPI Key.",
   "keywords": [
     "opikey",

@@ -14,7 +14,7 @@ describe('opi login',()=>{
  it('asks for an OPI Key named after the computer, saves it and never prints it',async()=>{const {io,out,err,stored}=fixture();let polls=0;
   const calls=server(url=>url.endsWith('/device/start')?Response.json(start):++polls===1?Response.json({error:{code:'authorization_pending'}},{status:400}):Response.json({opi_key:KEY,key_id:ID,key_name:'CLI on MacBook'}));
   expect(await cli(['login'],io,{},fetch)).toBe(0);
-  expect(body(calls[0])).toEqual({device_name:'CLI on MacBook',grant:'opi_key'});expect(io.open).toHaveBeenCalledWith('https://opikey.ai/cli/activate');
+  expect(body(calls[0])).toEqual({device_name:'CLI on MacBook',grant:'opi_key'});expect(io.open).toHaveBeenCalledWith('https://opikey.ai/cli/activate?code=ABCD-EFGH');expect(out.join('\n')).toContain('shows the code ABCD-EFGH');
   expect(stored()).toBe(KEY);expect([...out,...err].join('\n')).not.toContain(KEY);expect(out.join('\n')).toContain('Created the OPI Key "CLI on MacBook"');});
  it('refuses a verification page on another site',async()=>{const {io}=fixture();server(()=>Response.json({...start,verification_uri:'https://evil.example/cli/activate'}));await expect(cli(['login'],io,{},fetch)).rejects.toThrow('Invalid verification page');});
  it('saves nothing when denied',async()=>{const {io,err,stored}=fixture();server(url=>url.endsWith('/device/start')?Response.json(start):Response.json({error:{code:'access_denied'}},{status:400}));expect(await cli(['login'],io,{},fetch)).toBe(1);expect(stored()).toBeNull();expect(err.join()).toContain('No key was created');});

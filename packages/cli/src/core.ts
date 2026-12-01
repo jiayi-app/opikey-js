@@ -24,7 +24,7 @@ const HELP=`OPIKey CLI: AI-native API Gateway. Commands work as \`opi\` or \`opi
                                    exact call through the gateway, e.g. opi call openai GET /v1/models
   opi apis                         the APIs this key can use (names only, never values)
   opi import [FILE] [--dry-run] [--json] [--yes] [--remove] [--replace] [--all]
-                                   bring the API keys in your .env files into your Vault. Without FILE it checks
+                                   bring the API keys in your .env files into your Vault, signing you in first if needed. Without FILE it checks
                                    .env, .env.local, .env.development, .env.production, supabase/functions/.env and .dev.vars.
                                    --dry-run lists names, files and warnings only (never values) and sends nothing
   opi skill install --agent claude-code|codex|openclaw|hermes|agents
@@ -38,7 +38,7 @@ The OPI Key comes from OPI_KEY if set (the older OPIKEY_KEY and OPIKEY also work
 function flag(args:string[],name:string){const end=args.indexOf('--');const i=args.indexOf(name);if(i<0||(end>=0&&i>end))return undefined;const v=args[i+1];return v===undefined||v.startsWith('--')?undefined:v;}
 class UsageError extends Error{}
 /** Kept in step with package.json by a test. */
-export const VERSION='0.7.1';
+export const VERSION='0.8.0';
 const COMMANDS=new Set(['login','logout','whoami','apis','vault','import','skill','ai','call','usage','credits','help','--help','-h','version','--version','-v']);
 /** Commands that were removed with the features they used. */
 const REMOVED:Record<string,string>={
@@ -102,28 +102,38 @@ export async function cli(args:string[],io:CliIO,environment:Record<string,strin
   return 0;
  }
 
- /** Device sign-in that ends with a new OPI Key for this computer, saved to the keychain. The key is never printed. */
- async function login():Promise<number>{
+ /**
+  * Device sign-in that ends with a new OPI Key for this computer, saved to the keychain. The key is never printed.
+  * The browser opens on the approval page with the code filled in. When `opi import` signs in, the page also lists the
+  * key NAMES it will import (never values), so approving there is the go-ahead for that import.
+  */
+ async function signIn(say:(text:string)=>void,importNames?:string[]):Promise<string|null>{
   const name=((environment['OPI_DEVICE_NAME']??environment['OPIKEY_DEVICE_NAME'])?.trim()||deviceName(io.hostname)).slice(0,80);
-  const response=await checkResponse(await send(base+'/api/public/cli/device/start',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({device_name:name,grant:'opi_key'}),redirect:'manual'}));
+  const names=importNames?.filter(x=>x.length<=100).slice(0,200);
+  const response=await checkResponse(await send(base+'/api/public/cli/device/start',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({device_name:name,grant:'opi_key',...(names?{import_names:names}:{})}),redirect:'manual'}));
   const data=await response.json() as {device_code:string;user_code:string;verification_uri:string;interval:number;expires_in:number};
   const verify=new URL(data.verification_uri);if(verify.origin!==base||verify.pathname!=='/cli/activate')throw new Error('Invalid verification page.');
-  io.out(`Open ${verify.href}\nCheck that the page shows ${data.user_code}, then approve the new OPI Key "${name}".`);io.open(verify.href);
+  verify.searchParams.set('code',data.user_code);
+  say(`Opening ${verify.href}\nCheck that the page shows the code ${data.user_code}, then approve.`);io.open(verify.href);
   const deadline=Date.now()+data.expires_in*1000;let interval=Math.max(0,data.interval)*1000;
   while(Date.now()<deadline){
    await new Promise(r=>setTimeout(r,interval));
    const result=await send(base+'/api/public/cli/device/token',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({device_code:data.device_code}),redirect:'manual'});
    const body=await result.json().catch(()=>({})) as {opi_key?:string;key_name?:string;access_token?:string;error?:{code?:string}};
    if(result.ok&&body.opi_key){
-    if(!KEY_FORMAT.test(body.opi_key)){io.err('OPIKey returned an unexpected key format. Nothing was saved.');return 1;}
+    if(!KEY_FORMAT.test(body.opi_key)){io.err('OPIKey returned an unexpected key format. Nothing was saved.');return null;}
     await io.save(body.opi_key);
-    io.out(`Signed in. Created the OPI Key "${body.key_name??name}" for this computer. Change its access or revoke it on the OPI Keys page.`);
-    if(envKey())io.err(`Note: ${envName()} is set in this shell, and it takes precedence over the key from opi login.`);
-    return 0;}
-   if(result.ok&&body.access_token){io.err('OPIKey returned an old-style session instead of an OPI Key. Update to the latest CLI, or try again later.');return 1;}
+    say(`Signed in. Created the OPI Key "${body.key_name??name}" for this computer. Change its access or revoke it on the OPI Keys page.`);
+    return body.opi_key;}
+   if(result.ok&&body.access_token){io.err('OPIKey returned an old-style session instead of an OPI Key. Update to the latest CLI, or try again later.');return null;}
    const code=body.error?.code;if(code==='slow_down'){interval+=5000;continue;}if(code==='authorization_pending')continue;
-   io.err(code==='access_denied'?'Denied in the browser. No key was created.':'The sign-in request expired. Run opi login again.');return 1;}
-  io.err('The sign-in request expired. Run opi login again.');return 1;
+   io.err(code==='access_denied'?'Denied in the browser. No key was created.':'The sign-in request expired. Run the command again.');return null;}
+  io.err('The sign-in request expired. Run the command again.');return null;
+ }
+ async function login():Promise<number>{
+  const key=await signIn(io.out);if(!key)return 1;
+  if(envKey())io.err(`Note: ${envName()} is set in this shell, and it takes precedence over the key from opi login.`);
+  return 0;
  }
 
  /** Revoke the key saved by opi login and forget it. Keys from OPI_KEY (or older names) are never revoked here. */
@@ -165,13 +175,17 @@ export async function cli(args:string[],io:CliIO,environment:Record<string,strin
 
   if(dryRun){
    if(json)io.out(JSON.stringify({dry_run:true,files:sources.map(s=>s.label),keys:keys.map(pub),conflicts,warnings,skipped}));
-   else{report(true);io.err('\nDry run: nothing was sent. To import, sign in with opi login, then run opi import --yes');}
+   else{report(true);io.err('\nDry run: nothing was sent. To import, run opi import (it signs you in if needed).');}
    return 0;}
   if(!keys.length){if(json)io.out(JSON.stringify({files:sources.map(s=>s.label),imported:[],not_imported:[],conflicts,warnings,removed:[]}));else report(true);return conflicts.length?1:0;}
 
   report(!json);
-  const opi=await keyClient();
-  if(!yes){const answer=io.prompt?await io.prompt(`Import ${keys.length} into your OPIKey Vault? Type "yes": `):null;
+  // No key yet: sign in now. The approval page lists these names, so approving there is the go-ahead.
+  let found=await resolveKey();let approvedInBrowser=false;
+  if(!found){io.err(`\nSign in to OPIKey to put ${keys.length===1?'this key':'these keys'} in your Vault.`);
+   const key=await signIn(io.err,keys.map(k=>k.name));if(!key)return 1;found={key,source:'opi login'};approvedInBrowser=true;}
+  const opi=new OpiKey({key:found.key,baseUrl:base});
+  if(!yes&&!approvedInBrowser){const answer=io.prompt?await io.prompt(`Import ${keys.length} into your OPIKey Vault? Type "yes": `):null;
    if(answer===null){io.err('Nothing was imported. Run again with --yes to go ahead.');return 2;}
    if(answer.trim().toLowerCase()!=='yes'){io.err('Nothing was imported.');return 2;}}
   const imported:{name:string;service:string|null}[]=[];const notImported:{name:string;reason:string}[]=[];
