@@ -24,7 +24,7 @@ export type CallInput={api:string;method?:HttpMethod;path:string;body?:unknown;q
 /** An exact call through the gateway. `response` is the provider's response, unchanged. */
 export type CallResult={response:Response;status:number;ok:boolean;check:Check|null;usage:Usage|null;creditsCharged:number|null};
 
-/** One secret to add to the Vault. `name` is kept as-is (e.g. OPENAI_API_KEY) so `loadSecrets()` and `opi run` give programs the same variable names. */
+/** One secret to add to the Vault. `name` is kept as-is (e.g. OPENAI_API_KEY) so it matches the variable your code used before. */
 export type ImportSecret={name:string;value:string;service?:string;base_url?:string};
 export type ImportResult={imported:{name:string;service:string|null;gateway_ready:boolean}[];skipped:{name:string;reason:'exists'|'invalid'|'not_allowed'|string}[]};
 /** This OPI Key's own settings (`GET /api/public/v1/key`). Never secret values. */
@@ -189,8 +189,11 @@ export class OpiKey{
  fetch(api:string,path:string,init:RequestInit={}){return this.#request(apiPath(api,path),init);}
  /** Names and metadata of the APIs and secrets this key can use. Never values. */
  async listSecrets():Promise<SecretMetadata[]>{return (await this.#json<{secrets:SecretMetadata[]}>('/api/public/secrets')).secrets;}
- /** Fetch mode: load granted secret values into an environment object (process.env by default). Never overrides existing values unless `override` is set. */
- async loadSecrets(options:{target?:Record<string,string|undefined>;override?:boolean;only?:string[]}={}):Promise<string[]>{const target=options.target??env();if(!target)throw new OpiError('target_required',0,'Provide a target object in this runtime.');const payload=await this.#json<{secrets:Record<string,unknown>}>('/api/public/secrets-fetch');const loaded:string[]=[];for(const {secret,env:name,value}of envEntries(payload.secrets)){if((options.only&&!options.only.includes(secret)&&!options.only.includes(name))||(!options.override&&Object.hasOwn(target,name)))continue;target[name]=value;loaded.push(name);}return loaded;}
+ /**
+  * @deprecated Fetch mode was removed: secret values never leave OPIKey. Always throws `feature_removed`.
+  * Call APIs through the gateway instead with `call()` or `fetch()`, authenticated by OPIKEY_KEY.
+  */
+ async loadSecrets(_options:{target?:Record<string,string|undefined>;override?:boolean;only?:string[]}={}):Promise<string[]>{throw new OpiError('feature_removed',410,'Fetch mode was removed: secret values never leave OPIKey. Call APIs through the gateway with opi.call() or opi.fetch().');}
  /** @deprecated Use `usage()`. */
  credits():Promise<Credits>{return this.#json<Credits>('/api/public/credits');}
  /** Wait until the owner approves or denies a held request. Returns the final status. */

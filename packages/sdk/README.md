@@ -75,16 +75,9 @@ const result = await opi.importSecrets(
 
 Up to 200 per call. Names use letters, numbers, `_`, `.` and `-` (64 characters at most). The key needs the "Can add APIs to the Vault" permission; otherwise it throws `vault_write_not_allowed`. Values are sent once over HTTPS and never returned. From the terminal, `opi import` does this for a whole `.env` file.
 
-## Load secrets at startup (fetch mode)
+## Fetch mode was removed
 
-For keys with fetch mode turned on:
-
-```ts
-const names = await opi.loadSecrets({ only: ['OPENAI_API_KEY'] }); // never overrides existing variables
-const metadata = await opi.listSecrets(); // names only, never values
-```
-
-Valid environment-variable names are kept. Others are uppercased with every other character turned into `_` (`httpbin-test` → `HTTPBIN_TEST`). If two secrets map to the same name, `loadSecrets()` throws `env_name_conflict` and loads nothing.
+`loadSecrets()` now throws `feature_removed`. Secret values never leave OPIKey: call APIs through the gateway with `opi.call()` or `opi.fetch()`.
 
 ## Errors
 
