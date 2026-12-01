@@ -68,7 +68,10 @@ export async function cli(args:string[],io:CliIO,environment:Record<string,strin
  async function savedKey(){const value=(await io.read())?.trim()??'';if(!value)return '';if(!KEY_FORMAT.test(value)){io.err('Your saved sign-in is from an older version of the CLI. Run opi login to create an OPI Key for this computer.');return '';}return value;}
  /** The key in use: OPIKEY_KEY / OPIKEY, otherwise the one saved by opi login. Never read from an argument (it would end up in shell history). */
  async function resolveKey(){const fromEnv=envKey();if(fromEnv)return {key:fromEnv,source:'the OPIKEY_KEY environment variable'};const saved=await savedKey();if(saved)return {key:saved,source:'opi login'};return null;}
- async function keyClient(){const found=await resolveKey();if(!found)throw new UsageError('No OPI Key. Run opi login, or set the OPIKEY_KEY environment variable.');return new OpiKey({key:found.key,baseUrl:base});}
+ /** Which agent is driving the CLI: OPIKEY_AGENT if set, otherwise detected (Claude Code sets CLAUDECODE=1 in its shells). A label for the Live tab, not a permission. */
+ const agent=environment['OPIKEY_AGENT']||(environment['CLAUDECODE']==='1'?'claude-code':undefined);
+ const clientOptions={client:`@opikey/cli/${VERSION}`,...(agent?{agent}:{})};
+ async function keyClient(){const found=await resolveKey();if(!found)throw new UsageError('No OPI Key. Run opi login, or set the OPIKEY_KEY environment variable.');return new OpiKey({key:found.key,baseUrl:base,...clientOptions});}
 
  /** AI mode, with a typed confirmation before any previewed write runs. */
  async function ai(input:string,rest:string[]):Promise<number>{
@@ -123,7 +126,7 @@ export async function cli(args:string[],io:CliIO,environment:Record<string,strin
  async function logout():Promise<number>{
   const saved=await savedKey();
   if(!saved){await io.clear();io.out('Not signed in on this computer.');if(envKey())io.err('OPIKEY_KEY is still set in this shell. Unset it yourself if you want; revoke that key at opikey.ai/projects.');return 0;}
-  let revoked=false;try{await new OpiKey({key:saved,baseUrl:base}).revokeThisKey();revoked=true;}catch(error){if(error instanceof OpiAuthError)revoked=true;else{io.err(`Couldn't revoke the key${error instanceof OpiError?` (${error.code})`:''}. It was removed from this computer; revoke it at opikey.ai/projects to be sure.`);}}
+  let revoked=false;try{await new OpiKey({key:saved,baseUrl:base,...clientOptions}).revokeThisKey();revoked=true;}catch(error){if(error instanceof OpiAuthError)revoked=true;else{io.err(`Couldn't revoke the key${error instanceof OpiError?` (${error.code})`:''}. It was removed from this computer; revoke it at opikey.ai/projects to be sure.`);}}
   await io.clear();io.out(revoked?'Signed out. The OPI Key for this computer was revoked.':'Signed out on this computer.');return revoked?0:1;
  }
 
@@ -204,7 +207,7 @@ export async function cli(args:string[],io:CliIO,environment:Record<string,strin
  if(command==='import')return await importEnv();
  if(command==='skill')return await skill();
 
- if(command==='whoami'){const found=await resolveKey();if(!found)throw new UsageError('No OPI Key. Run opi login, or set the OPIKEY_KEY environment variable.');const k=await new OpiKey({key:found.key,baseUrl:base}).whoami();
+ if(command==='whoami'){const found=await resolveKey();if(!found)throw new UsageError('No OPI Key. Run opi login, or set the OPIKEY_KEY environment variable.');const k=await new OpiKey({key:found.key,baseUrl:base,...clientOptions}).whoami();
   io.out(`${k.name}\t${k.prefix}…`);io.out(`from\t${found.source}`);io.out(`APIs\t${k.access==='all'?'all APIs in your Vault':k.apis.join(', ')||'none yet'}`);io.out(`firewall\t${k.firewall_level}`);io.out(`AI writes\t${k.ai_writes}`);io.out(`expires\t${k.expires_at??'never'}`);return 0;}
 
  if(command==='apis'||command==='vault'){const list=await (await keyClient()).listSecrets();if(!list.length)io.err('This key can\'t use any APIs yet. Add APIs to your Vault, or choose them on the key\'s page.');for(const s of list)io.out(`${s.name}\t${s.service}\t${s.environment}${s.gateway_ready?'':'\t(no base URL yet: set one on its Vault page to call it through the gateway)'}`);return 0;}

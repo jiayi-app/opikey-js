@@ -78,6 +78,7 @@ Restart the agent. It then runs `opi` commands with the key from `opi login`, an
 - `opi import` reads every common env file when no file is named, and adds `--dry-run` and `--json`.
 - Server keys found in frontend variables (`VITE_`, `NEXT_PUBLIC_`, …) are imported with a rotate warning.
 - `opi run` was removed with fetch mode: secret values never leave OPIKey. Call APIs through the gateway with `OPIKEY_KEY` (`opi call`, the SDK, or HTTPS).
+- Calls now identify the CLI and the agent driving it (Claude Code is detected automatically; set `OPIKEY_AGENT` for others), so they show up by name on the project's Live tab.
 - Requires `@opikey/sdk` 0.6.
 
 ## New in 0.6

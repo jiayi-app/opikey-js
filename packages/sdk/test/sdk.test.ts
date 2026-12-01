@@ -1,6 +1,6 @@
 import {afterEach,describe,expect,it,vi} from 'vitest';
 import {inspect} from 'node:util';
-import {Opi,toEnvName,OpiAuthError,OpiForbiddenError,OpiRateLimitError,OpiApprovalRequiredError,OpiEncryptionUnavailableError} from '../src/index';
+import {Opi,toEnvName,SDK_VERSION,agentLabel,OpiAuthError,OpiForbiddenError,OpiRateLimitError,OpiApprovalRequiredError,OpiEncryptionUnavailableError} from '../src/index';
 afterEach(()=>vi.unstubAllGlobals());
 describe('OPI SDK',()=>{
  it('builds gateway paths and handles headers without losing options',async()=>{const send=vi.fn(async()=>new Response('ok'));vi.stubGlobal('fetch',send);await new Opi({key:'synthetic'}).fetch('openai','/v1/models',{headers:{'x-test':'yes',authorization:'ignored'},method:'GET'});expect(send.mock.calls[0]?.[0]).toBe('https://opikey.ai/api/public/gateway/openai/v1/models');const init=send.mock.calls[0]?.[1] as RequestInit|undefined;const h=new Headers(init?.headers);expect(h.get('x-test')).toBe('yes');expect(h.get('authorization')).toBe('Bearer synthetic');expect(init?.redirect).toBe('manual');});
@@ -9,4 +9,9 @@ describe('OPI SDK',()=>{
  it('enforces HTTPS and permits only localhost development',()=>{expect(()=>new Opi({key:'synthetic',baseUrl:'http://example.com'})).toThrow();expect(()=>new Opi({key:'synthetic',baseUrl:'http://localhost:8080'})).not.toThrow();expect(()=>new Opi({key:'synthetic',baseUrl:'https://u:p@example.com'})).toThrow();});
  it('fetch mode is gone: loadSecrets throws feature_removed without a request',async()=>{const send=vi.fn(async()=>Response.json({secrets:{A:'synthetic'}}));vi.stubGlobal('fetch',send);const target={} as Record<string,string|undefined>;await expect(new Opi({key:'synthetic'}).loadSecrets({target})).rejects.toMatchObject({code:'feature_removed'});expect(send).not.toHaveBeenCalled();expect(target).toEqual({});});
  it('keeps toEnvName for callers that map names themselves',()=>{expect(toEnvName('httpbin-test')).toBe('HTTPBIN_TEST');expect(toEnvName('OPENAI_API_KEY')).toBe('OPENAI_API_KEY');});
+ it('identifies itself and the calling agent, never in the browser and never as a permission',async()=>{const send=vi.fn(async(..._a:unknown[])=>Response.json({}));vi.stubGlobal('fetch',send);
+  await new Opi({key:'synthetic',agent:'claude-code'}).whoami();let h=new Headers((send.mock.calls[0]?.[1] as RequestInit).headers);expect(h.get('user-agent')).toBe(`opikey-sdk/${SDK_VERSION}`);expect(h.get('x-opi-agent')).toBe('claude-code');
+  await new Opi({key:'synthetic',client:'@opikey/cli/0.7.0'}).whoami();h=new Headers((send.mock.calls[1]?.[1] as RequestInit).headers);expect(h.get('user-agent')).toBe(`@opikey/cli/0.7.0 opikey-sdk/${SDK_VERSION}`);expect(h.has('x-opi-agent')).toBe(false);
+  expect(agentLabel('<script>evil</script>')).toBe('scriptevilscript');expect(agentLabel('   ')).toBeUndefined();});
+ it('SDK_VERSION matches package.json',async()=>{const {readFileSync}=await import('node:fs');expect(SDK_VERSION).toBe(JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8')).version);});
 });

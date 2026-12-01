@@ -22,6 +22,8 @@ describe('opi login',()=>{
  it('rejects an old-style session or a malformed key',async()=>{for(const reply of [{access_token:'opc_session'},{opi_key:'not-a-key'}]){const {io,stored}=fixture();server(url=>url.endsWith('/device/start')?Response.json(start):Response.json(reply));expect(await cli(['login'],io,{},fetch)).toBe(1);expect(stored()).toBeNull();}});
  it('saves a new opi_ key from login and still accepts a legacy opk_ key',async()=>{for(const key of [KEY,LEGACY]){const {io,stored}=fixture();server(url=>url.endsWith('/device/start')?Response.json(start):Response.json({opi_key:key,key_id:ID,key_name:'CLI on MacBook'}));expect(await cli(['login'],io,{},fetch)).toBe(0);expect(stored()).toBe(key);}
   const {io}=fixture(LEGACY);const calls=server(()=>Response.json({secrets:[]}));await cli(['apis'],io,{});expect(new Headers(calls[0]?.init.headers).get('authorization')).toBe(`Bearer ${LEGACY}`);});
+ it('tells OPIKey it is the CLI and which agent is driving it',async()=>{const {io}=fixture(KEY);const calls=server(()=>Response.json({secrets:[]}));await cli(['apis'],io,{CLAUDECODE:'1'});let h=new Headers(calls[0]?.init.headers);expect(h.get('user-agent')).toMatch(/^@opikey\/cli\/\d+\.\d+\.\d+ opikey-sdk\//);expect(h.get('x-opi-agent')).toBe('claude-code');
+  await cli(['apis'],io,{OPIKEY_AGENT:'billing bot'});h=new Headers(calls[1]?.init.headers);expect(h.get('x-opi-agent')).toBe('billing bot');await cli(['apis'],io,{});expect(new Headers(calls[2]?.init.headers).has('x-opi-agent')).toBe(false);});
  it('names keys safely',()=>{expect(deviceName('MacBook.local')).toBe('CLI on MacBook');expect(deviceName('')).toBe('CLI on this computer');expect(deviceName('<script>')).toBe('CLI on script');});
 });
 

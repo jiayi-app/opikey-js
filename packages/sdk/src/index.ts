@@ -116,26 +116,35 @@ function isBrowser(){const g=globalThis as {window?:unknown;document?:unknown};r
 // ---------------------------------------------------------------------------
 // Client
 // ---------------------------------------------------------------------------
+/** Kept in step with package.json by a test. Sent in the User-Agent so OPIKey can show which client made a call. */
+export const SDK_VERSION='0.6.0';
+/** A short, safe label for the agent or app making calls (shown live on the project page). Letters, numbers, space . _ - only, up to 40. */
+export function agentLabel(value:string|undefined|null){const v=(value??'').replace(/[^A-Za-z0-9 ._-]/g,'').trim().slice(0,40);return v||undefined;}
 export type OpiKeyOptions={
  /** Your OPI Key. Defaults to the OPIKEY_KEY environment variable (or OPIKEY). */
  key?:string;
  baseUrl?:string;
  /** OPI Keys belong on servers and in agents, never in browser code. Set this only if the key allows your site's origin. */
  allowBrowser?:boolean;
+ /** Which agent or app is calling, e.g. "claude-code" or "billing-worker". Defaults to OPIKEY_AGENT. Shown on the project's Live tab; it is a label, not a permission. */
+ agent?:string;
+ /** Product token placed before the SDK's own in the User-Agent (used by @opikey/cli). */
+ client?:string;
 };
 
 /** OPIKey client. Every request authenticates with your OPI Key. */
 export class OpiKey{
- #key:string;readonly baseUrl:string;
+ #key:string;readonly baseUrl:string;#agent:string|undefined;#client:string|undefined;
  constructor(options:OpiKeyOptions={}){
   if(isBrowser()&&!options.allowBrowser)throw new OpiError('browser_origin_blocked',0,safeMessages['browser_origin_blocked']);
   this.#key=options.key??(env()?.['OPIKEY_KEY']||env()?.['OPIKEY']||'');if(!this.#key)throw new OpiAuthError('missing_key',401,'An OPI Key is required. Pass { key } or set OPIKEY_KEY.');
   this.baseUrl=secureBaseUrl(options.baseUrl??'https://opikey.ai');
+  this.#agent=agentLabel(options.agent??env()?.['OPIKEY_AGENT']);this.#client=options.client?.replace(/[^\x21-\x7e ]/g,'').slice(0,80)||undefined;
  }
  toString(){return 'OpiKey { key: [hidden] }';}
  toJSON(){return {baseUrl:this.baseUrl,key:'[hidden]'};}
  [Symbol.for('nodejs.util.inspect.custom')](){return this.toString();}
- #send(path:string,init:RequestInit={}){const headers=new Headers(init.headers);headers.set('authorization',`Bearer ${this.#key}`);return globalThis.fetch(this.baseUrl+path,{...init,headers,redirect:'manual'});}
+ #send(path:string,init:RequestInit={}){const headers=new Headers(init.headers);headers.set('authorization',`Bearer ${this.#key}`);if(!isBrowser())headers.set('user-agent',`${this.#client?this.#client+' ':''}opikey-sdk/${SDK_VERSION}`);if(this.#agent)headers.set('x-opi-agent',this.#agent);return globalThis.fetch(this.baseUrl+path,{...init,headers,redirect:'manual'});}
  async #request(path:string,init:RequestInit={}){return checkResponse(await this.#send(path,init));}
  async #json<T>(path:string,init:RequestInit={}):Promise<T>{return (await this.#request(path,init)).json() as Promise<T>;}
 

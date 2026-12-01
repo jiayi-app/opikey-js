@@ -109,3 +109,13 @@ Never log native fetch errors, request or response bodies, or credentials. Base 
 - `opi.credits()` is deprecated. Use `opi.usage()`.
 
 Publish only through the pinned GitHub OIDC workflow; no npm token belongs in this repository.
+
+## Name your agent
+
+Pass `agent` (or set `OPIKEY_AGENT`) so calls show up under that name on the project's Live tab:
+
+```js
+const opi = new OpiKey({ agent: 'billing-worker' });
+```
+
+It's a label for visibility, not a permission. The SDK also sends `opikey-sdk/<version>` as its User-Agent (outside browsers).
