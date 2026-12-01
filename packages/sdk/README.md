@@ -21,11 +21,12 @@ Ask for what you need. OPIKey's AI picks the right APIs this key may use, makes 
 
 ```ts
 const r = await opi.ai('send Sam a receipt for order 1042 with Resend');
-r.status;  // 'done' | 'needs_confirmation' | 'blocked'
+r.status;  // 'done' | 'partial' | 'failed' | 'needs_confirmation' | 'needs_approval' | 'blocked'
 r.result;  // the answer
 r.calls;   // [{ api, method, path, status }]
 r.usage;   // { api_calls, model, input_tokens, output_tokens, model_cost_usd, ai_credits, call_credits, total_credits }
 r.check;   // the AI Firewall's verdict
+r.rounds;  // planning rounds used: each round reads the previous round's results
 
 // Risky writes (deletes, mass sends, payments…) come back as a preview first:
 if (r.status === 'needs_confirmation') {
@@ -34,7 +35,7 @@ if (r.status === 'needs_confirmation') {
 }
 ```
 
-`confirm_id` works once, for the same input, within 15 minutes. Use `{ model: 'smart' }` for harder requests: it costs much more per request than the default `fast` model.
+`confirm_id` works once, for the same input, within 15 minutes. `needs_approval` means the owner must approve something in OPIKey first (`r.request_id`); send the same input again once they have. `partial` means some calls ran before a limit or failure stopped it (`r.reason` says which). Use `{ model: 'smart' }` for harder requests: it costs much more per request than the default `fast` model.
 
 ## Exact calls
 
@@ -75,16 +76,11 @@ const result = await opi.importSecrets(
 
 Up to 200 per call. Names use letters, numbers, `_`, `.` and `-` (64 characters at most). The key needs the "Can add APIs to the Vault" permission; otherwise it throws `vault_write_not_allowed`. Values are sent once over HTTPS and never returned. From the terminal, `opi import` does this for a whole `.env` file.
 
-## Load secrets at startup (fetch mode)
-
-For keys with fetch mode turned on:
+## The APIs this key can use
 
 ```ts
-const names = await opi.loadSecrets({ only: ['OPENAI_API_KEY'] }); // never overrides existing variables
-const metadata = await opi.listSecrets(); // names only, never values
+const apis = await opi.listSecrets(); // names and metadata only, never values
 ```
-
-Valid environment-variable names are kept. Others are uppercased with every other character turned into `_` (`httpbin-test` → `HTTPBIN_TEST`). If two secrets map to the same name, `loadSecrets()` throws `env_name_conflict` and loads nothing.
 
 ## Errors
 
@@ -106,6 +102,11 @@ Every error extends `OpiError` (also exported as `OpiKeyError`), with a safe `co
 | `OpiTimeoutError` | A wait timed out |
 
 Never log native fetch errors, request or response bodies, or credentials. Base URLs require HTTPS, except `http://localhost` for development.
+
+## Upgrading from 0.4
+
+- **Removed: `loadSecrets()`, `envEntries()` and `toEnvName()`.** OPIKey no longer hands secret values to your code. Call the API through the gateway with `opi.call()` or `opi.ai()` instead.
+- AI mode can now return `partial`, `failed` and `needs_approval`, plus `rounds` and `request_id`.
 
 ## Upgrading from 0.3
 

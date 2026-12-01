@@ -42,9 +42,17 @@ const BY_NAME:[RegExp,string][]=[
  [/^SENDGRID/,'sendgrid'],[/^(GOOGLE|GEMINI)/,'google'],[/^GROQ/,'groq'],[/^PERPLEXITY/,'perplexity'],[/^TAVILY/,'tavily'],[/^FIRECRAWL/,'firecrawl'],[/^EXA_/,'exa'],
  [/^BRAVE/,'brave'],[/^TWILIO/,'twilio'],[/^POSTMARK/,'postmark'],[/^MAILGUN/,'mailgun'],[/^REPLICATE/,'replicate'],[/^(HUGGINGFACE|HF)_/,'huggingface'],[/^SUPABASE/,'supabase'],
 ];
-export function detectService(name:string,value:string):string|undefined{for(const [re,s]of BY_VALUE)if(re.test(value))return s;const upper=name.toUpperCase();for(const [re,s]of BY_NAME)if(re.test(upper))return s;return undefined;}
+/** Service from the value's format alone, e.g. sk_live_ → stripe. Only real secret formats are listed, so a match means the value is a secret. */
+export function serviceByValue(value:string):string|undefined{for(const [re,s]of BY_VALUE)if(re.test(value))return s;return undefined;}
+export function detectService(name:string,value:string):string|undefined{const byValue=serviceByValue(value);if(byValue)return byValue;const upper=name.toUpperCase();for(const [re,s]of BY_NAME)if(re.test(upper))return s;return undefined;}
 
-export type Candidate={name:string;value:string;service?:string;reason?:string};
+export type Candidate={name:string;value:string;service?:string;reason?:string;
+ /** A real secret in a variable that frameworks ship to the browser (VITE_, NEXT_PUBLIC_…). It's already exposed: rotate it at the provider. */
+ exposed?:boolean};
+/** Reason given for a secret found in a frontend variable. */
+export const EXPOSED='exposed in a frontend variable';
+/** Files `opi import` checks when no file is given, relative to the current folder. */
+export const DISCOVER_FILES=['.env','.env.local','.env.development','.env.production','supabase/functions/.env','.dev.vars'] as const;
 /** Split entries into likely secrets to import and the rest, with a reason for each skipped one. `all` keeps everything that isn't empty or OPIKey's own. */
 export function pickSecrets(entries:EnvEntry[],all=false):{secrets:Candidate[];skipped:Candidate[]}{
  const secrets:Candidate[]=[];const skipped:Candidate[]=[];
@@ -55,7 +63,7 @@ export function pickSecrets(entries:EnvEntry[],all=false):{secrets:Candidate[];s
   if(!/^[A-Za-z0-9_.-]{1,64}$/.test(e.name)){skipped.push({...base,reason:'name too long or unsupported'});continue;}
   if(all){secrets.push(base);continue;}
   if(NOT_SECRET.has(name)){skipped.push({...base,reason:'not a secret'});continue;}
-  if(PUBLIC_PREFIX.test(name)){skipped.push({...base,reason:'public by design'});continue;}
+  if(PUBLIC_PREFIX.test(name)){skipped.push(serviceByValue(e.value)?{...base,reason:EXPOSED,exposed:true}:{...base,reason:'public by design'});continue;}
   if(/^(true|false|yes|no|on|off|\d+(\.\d+)?)$/i.test(e.value)){skipped.push({...base,reason:'not a secret'});continue;}
   const urlWithCredentials=/^[a-z][a-z0-9+.-]*:\/\/[^/\s:@]+:[^/\s@]+@/i.test(e.value);
   if(service||SECRET_NAME.test(name)||urlWithCredentials){secrets.push(base);continue;}
@@ -67,11 +75,13 @@ export function pickSecrets(entries:EnvEntry[],all=false):{secrets:Candidate[];s
 /** First 4 characters, then a fixed mask. Short values are fully masked. */
 export function mask(value:string){return value.length<12?'••••':`${value.slice(0,4)}••••`;}
 
-/** Remove the given variables' lines from a .env file and leave one comment saying where they went. */
+/** Remove the given variables' lines from a .env file and leave one comment saying where they went. Nothing changes when none of them are in the file. */
 export function removeFromEnv(text:string,entries:EnvEntry[],names:Set<string>){
  const lines=text.split(/\r?\n/);const drop=new Set<number>();
  for(const e of entries)if(names.has(e.name))for(let i=e.start;i<=e.end;i++)drop.add(i);
+ if(!drop.size)return text;
  const kept=lines.filter((_,i)=>!drop.has(i));
- const note=`# Moved to your OPIKey Vault: ${[...names].join(', ')}. Run your app with: opi run -- <command>`;
+ const moved=entries.filter(e=>names.has(e.name)).map(e=>e.name);
+ const note=`# Moved to your OPIKey Vault: ${moved.join(', ')}. Your code calls these APIs through the OPIKey gateway.`;
  return [note,...kept].join('\n');
 }

@@ -1,10 +1,10 @@
 import {OpiKey,OpiError,OpiAuthError,secureBaseUrl,checkResponse,type AiResult,type AiModel,type HttpMethod,type Usage,type ImportSecret} from '@opikey/sdk';
-import {parseEnv,pickSecrets,mask,removeFromEnv} from './envfile.js';
+import {parseEnv,pickSecrets,removeFromEnv,DISCOVER_FILES,EXPOSED,type EnvEntry} from './envfile.js';
 import {SKILL_MD,SKILL_TARGETS,isSkillTarget} from './skill.js';
 export type CliIO={out:(text:string)=>void;err:(text:string)=>void;
  /** The OPI Key saved by `opi login` (OS keychain, or a private 0600 file). */
  read:()=>Promise<string|null>;save:(key:string)=>Promise<void>;clear:()=>Promise<void>;
- open:(url:string)=>void;run:(command:string,args:string[],env:Record<string,string|undefined>)=>Promise<number>;signal?:AbortSignal;
+ open:(url:string)=>void;signal?:AbortSignal;
  /** Asks a question on the terminal and returns the typed answer, or null when there is no interactive terminal. */
  prompt?:(question:string)=>Promise<string|null>;
  /** Used to name the OPI Key that `opi login` creates. */
@@ -23,13 +23,14 @@ const HELP=`OPIKey CLI: AI-native API Gateway. Commands work as \`opi\` or \`opi
   opi call API METHOD PATH [--data JSON]
                                    exact call through the gateway, e.g. opi call openai GET /v1/models
   opi apis                         the APIs this key can use (names only, never values)
-  opi import [FILE] [--yes] [--remove] [--replace] [--all]
-                                   bring the API keys in a .env file (default ./.env) into your Vault
+  opi import [FILE] [--dry-run] [--json] [--yes] [--remove] [--replace] [--all]
+                                   bring the API keys in your .env files into your Vault. Without FILE it checks
+                                   .env, .env.local, .env.development, .env.production, supabase/functions/.env and .dev.vars.
+                                   --dry-run lists names, files and warnings only (never values) and sends nothing
   opi skill install --agent claude-code|codex|openclaw|hermes|agents
                                    teach an AI agent to use OPIKey (writes the OPIKey SKILL.md)
   opi skill show                   print the skill file
   opi usage                        this month's credits: left, used and where they went
-  opi run -- COMMAND               run a program with the key's granted secrets in its environment (fetch mode)
 
 The OPI Key comes from OPIKEY_KEY (or OPIKEY) if set, otherwise from opi login. It's never read from an argument, so it stays out of your shell history.`;
 
@@ -37,10 +38,11 @@ The OPI Key comes from OPIKEY_KEY (or OPIKEY) if set, otherwise from opi login. 
 function flag(args:string[],name:string){const end=args.indexOf('--');const i=args.indexOf(name);if(i<0||(end>=0&&i>end))return undefined;const v=args[i+1];return v===undefined||v.startsWith('--')?undefined:v;}
 class UsageError extends Error{}
 /** Kept in step with package.json by a test. */
-export const VERSION='0.6.0';
-const COMMANDS=new Set(['login','logout','whoami','apis','vault','run','import','skill','ai','call','usage','credits','help','--help','-h','version','--version','-v']);
-/** Commands that existed before 0.5 and were removed with the features they used. */
+export const VERSION='0.7.0';
+const COMMANDS=new Set(['login','logout','whoami','apis','vault','import','skill','ai','call','usage','credits','help','--help','-h','version','--version','-v']);
+/** Commands that were removed with the features they used. */
 const REMOVED:Record<string,string>={
+ run:'OPIKey no longer hands secret values to programs. Call APIs through the gateway instead: opi call, @opikey/sdk, or see opikey.ai/migrate.md.',
  keys:'Manage OPI Keys on the OPI Keys page at opikey.ai.',secrets:'Use opi apis to see what this key can use.',setup:'Connect with the CLI, the SDK or HTTPS instead. See opikey.ai/docs.',
  subkey:'Sub-keys were removed. Create separate OPI Keys on the OPI Keys page.',inbox:'Agent Inbox was removed.',
 };
@@ -86,11 +88,15 @@ export async function cli(args:string[],io:CliIO,environment:Record<string,strin
    if(answer.trim().toLowerCase()!=='yes'){io.err('Nothing was run.');return 2;}
    result=await opi.ai(input,{...options,confirmId:id});
   }
-  if(result.status==='blocked'){io.err(`Blocked by the AI Firewall${result.reason?`: ${result.reason}`:'.'}`);const line=usageLine(result.usage);if(line)io.err(line);return 1;}
+  const line=usageLine(result.usage);
+  if(result.status==='blocked'){io.err(`Blocked by the AI Firewall${result.reason?`: ${result.reason}`:'.'}`);if(line)io.err(line);return 1;}
   if(result.status==='needs_confirmation'){io.err('The request still needs confirmation. Nothing more was run.');return 2;}
-  io.out(result.result);
+  if(result.result)io.out(result.result);
   for(const c of result.calls)io.err(`  ${c.method} ${c.api}${c.path} → ${c.status}`);
-  const line=usageLine(result.usage);if(line)io.err(line);
+  if(line)io.err(line);
+  if(result.status==='needs_approval'){io.err(`Waiting for approval in OPIKey${result.request_id?` (request ${result.request_id})`:''}. Approve it at ${base}, then run the same request again.`);return 2;}
+  if(result.status==='partial'){io.err(`Stopped before finishing${result.reason?`: ${result.reason}`:'.'} The calls above did run.`);return 1;}
+  if(result.status==='failed'){io.err(`The request failed${result.reason?`: ${result.reason}`:'.'}`);return 1;}
   return 0;
  }
 
@@ -126,28 +132,64 @@ export async function cli(args:string[],io:CliIO,environment:Record<string,strin
   await io.clear();io.out(revoked?'Signed out. The OPI Key for this computer was revoked.':'Signed out on this computer.');return revoked?0:1;
  }
 
- /** Bring the API keys in a .env file into the Vault. Values are never printed; nothing is changed without a confirmation. */
+ /**
+  * Bring the API keys in .env files into the Vault. With no file it checks DISCOVER_FILES. Values are never printed or put in JSON.
+  * --dry-run needs no key and sends nothing. The same name with different values in two files is a conflict and is never imported.
+  */
  async function importEnv():Promise<number>{
   const files=io.files;if(!files)throw new UsageError('opi import is not available in this environment.');
-  const arg=args[1]&&!args[1].startsWith('--')?args[1]:'.env';const path=arg.startsWith('/')?arg:files.join(files.cwd,arg);
-  const text=await files.read(path);if(text===null)throw new UsageError(`No file at ${arg}. Run opi import path/to/.env`);
-  const entries=parseEnv(text);const {secrets,skipped}=pickSecrets(entries,args.includes('--all'));
-  if(!secrets.length){io.err(`No API keys found in ${arg}.${skipped.length?` Skipped ${skipped.length} other variable${skipped.length===1?'':'s'}; use --all to include them.`:''}`);return 0;}
-  io.err(`Found ${secrets.length} API key${secrets.length===1?'':'s'} in ${arg}:`);
-  for(const c of secrets)io.err(`  ${c.name}\t${c.service??'secret'}\t${mask(c.value)}`);
-  if(skipped.length)io.err(`Skipping ${skipped.length}: ${skipped.map(c=>`${c.name} (${c.reason})`).join(', ')}`);
+  const json=args.includes('--json');const dryRun=args.includes('--dry-run');const yes=args.includes('--yes');
+  const explicit=args[1]&&!args[1].startsWith('--')?args[1]:undefined;
+  const sources:{label:string;path:string;text:string;entries:EnvEntry[]}[]=[];
+  for(const label of explicit?[explicit]:DISCOVER_FILES){const path=label.startsWith('/')?label:files.join(files.cwd,...label.split('/'));const text=await files.read(path);if(text!==null)sources.push({label,path,text,entries:parseEnv(text)});}
+  if(!sources.length)throw new UsageError(explicit?`No file at ${explicit}. Run opi import path/to/.env`:`No .env files found here. Checked ${DISCOVER_FILES.join(', ')}. Run opi import path/to/.env`);
+
+  // Every place each likely secret appears, then split into importable keys and conflicts.
+  const seen=new Map<string,{value:string;service?:string;file:string}[]>();
+  const skipped:{name:string;file:string;reason:string}[]=[];const warnings:{name:string;file:string;warning:string}[]=[];
+  for(const src of sources){const picked=pickSecrets(src.entries,args.includes('--all'));
+   for(const c of picked.skipped){skipped.push({name:c.name,file:src.label,reason:c.reason??'skipped'});if(c.exposed)warnings.push({name:c.name,file:src.label,warning:`${EXPOSED}. It's already public: rotate it at the provider and add the new key to your Vault.`});}
+   for(const c of picked.secrets){const list=seen.get(c.name)??[];list.push({value:c.value,...(c.service?{service:c.service}:{}),file:src.label});seen.set(c.name,list);}}
+  const keys:{name:string;value:string;service?:string;files:string[]}[]=[];const conflicts:{name:string;files:string[]}[]=[];
+  for(const [name,list]of seen){const where=list.map(x=>x.file);if(new Set(list.map(x=>x.value)).size>1){conflicts.push({name,files:where});continue;}const first=list[0]!;keys.push({name,value:first.value,...(first.service?{service:first.service}:{}),files:where});}
+  const pub=(k:{name:string;service?:string;files:string[]})=>({name:k.name,service:k.service??null,files:k.files});
+  const conflictHint=conflicts.length?`Choose one file and run: opi import <file> --yes`:'';
+
+  const report=(lines:boolean)=>{if(!lines)return;
+   if(keys.length){io.err(`Found ${keys.length} API key${keys.length===1?'':'s'} in ${sources.map(s=>s.label).join(', ')}:`);for(const k of keys)io.err(`  ${k.name}\t${k.service??'secret'}\t${k.files.join(', ')}`);}
+   else io.err(`No API keys found in ${sources.map(s=>s.label).join(', ')}.${skipped.length&&!args.includes('--all')?' Use --all to include other variables.':''}`);
+   for(const c of conflicts)io.err(`  conflict\t${c.name}\tdifferent values in ${c.files.join(' and ')}. Not imported. ${conflictHint}`);
+   for(const w of warnings)io.err(`  warning\t${w.name}\t${w.file}: ${w.warning}`);};
+
+  if(dryRun){
+   if(json)io.out(JSON.stringify({dry_run:true,files:sources.map(s=>s.label),keys:keys.map(pub),conflicts,warnings,skipped}));
+   else{report(true);io.err('\nDry run: nothing was sent. To import, sign in with opi login, then run opi import --yes');}
+   return 0;}
+  if(!keys.length){if(json)io.out(JSON.stringify({files:sources.map(s=>s.label),imported:[],not_imported:[],conflicts,warnings,removed:[]}));else report(true);return conflicts.length?1:0;}
+
+  report(!json);
   const opi=await keyClient();
-  if(!args.includes('--yes')){const answer=io.prompt?await io.prompt(`Import ${secrets.length} into your OPIKey Vault? Type "yes": `):null;
+  if(!yes){const answer=io.prompt?await io.prompt(`Import ${keys.length} into your OPIKey Vault? Type "yes": `):null;
    if(answer===null){io.err('Nothing was imported. Run again with --yes to go ahead.');return 2;}
    if(answer.trim().toLowerCase()!=='yes'){io.err('Nothing was imported.');return 2;}}
   const imported:{name:string;service:string|null}[]=[];const notImported:{name:string;reason:string}[]=[];
-  for(let i=0;i<secrets.length;i+=200){const batch:ImportSecret[]=secrets.slice(i,i+200).map(c=>({name:c.name,value:c.value,...(c.service?{service:c.service}:{})}));
-   const r=await opi.importSecrets(batch,{onConflict:args.includes('--replace')?'replace':'skip'});imported.push(...r.imported);notImported.push(...r.skipped);}
-  for(const r of imported)io.out(`imported\t${r.name}\t${r.service??'secret'}`);
-  for(const r of notImported)io.out(`skipped\t${r.name}\t${r.reason==='exists'?'already in your Vault (use --replace to overwrite)':r.reason}`);
-  if(args.includes('--remove')&&imported.length){await files.write(path,removeFromEnv(text,entries,new Set(imported.map(r=>r.name))));io.err(`Removed ${imported.length} imported key${imported.length===1?'':'s'} from ${arg}.`);}
-  io.err(`\nNext:\n  1. Run your app with your keys from the Vault: opi run -- <command>\n  2. Connect your AI tool: opikey.ai/connect/integrations\n  3. Any key that was ever committed or shared is still exposed. Rotate it at the provider.`);
-  return notImported.some(r=>r.reason!=='exists')?1:0;
+  for(let i=0;i<keys.length;i+=200){const batch:ImportSecret[]=keys.slice(i,i+200).map(k=>({name:k.name,value:k.value,...(k.service?{service:k.service}:{})}));
+   const r=await opi.importSecrets(batch,{onConflict:args.includes('--replace')?'replace':'skip'});imported.push(...r.imported.map(x=>({name:x.name,service:x.service})));notImported.push(...r.skipped);}
+
+  // --remove deletes lines only for keys that are now in the Vault: imported now, or already there from an earlier import.
+  const removed:{file:string;names:string[]}[]=[];
+  if(args.includes('--remove')){const inVault=new Set([...imported.map(r=>r.name),...notImported.filter(r=>r.reason==='exists').map(r=>r.name)]);
+   for(const src of sources){const names=src.entries.map(e=>e.name).filter(n=>inVault.has(n)&&keys.some(k=>k.name===n));if(!names.length)continue;
+    await files.write(src.path,removeFromEnv(src.text,src.entries,new Set(names)));removed.push({file:src.label,names});}}
+
+  const filesOf=(name:string)=>keys.find(k=>k.name===name)?.files??[];
+  if(json)io.out(JSON.stringify({files:sources.map(s=>s.label),imported:imported.map(r=>({...r,files:filesOf(r.name)})),not_imported:notImported.map(r=>({...r,files:filesOf(r.name)})),conflicts,warnings,removed}));
+  else{
+   for(const r of imported)io.out(`imported\t${r.name}\t${r.service??'secret'}`);
+   for(const r of notImported)io.out(`skipped\t${r.name}\t${r.reason==='exists'?'already in your Vault (use --replace to overwrite)':r.reason}`);
+   for(const r of removed)io.err(`Removed ${r.names.length} line${r.names.length===1?'':'s'} from ${r.file}: ${r.names.join(', ')}`);
+   if(!args.includes('--remove'))io.err(`\nNext:\n  1. Switch your code to the gateway, server-side only: opi call, @opikey/sdk or ${base}/api/public/gateway/<api>/<path>. Guide: ${base}/migrate.md\n  2. After a test call through the gateway works: opi import --yes --remove\n  3. Rotate any key that was ever committed, shared or put in a frontend variable. Moving it doesn't un-leak it.`);}
+  return notImported.some(r=>r.reason!=='exists')||conflicts.length?1:0;
  }
 
  /** Write the OPIKey skill into an agent's personal skills folder. */
@@ -177,12 +219,7 @@ export async function cli(args:string[],io:CliIO,environment:Record<string,strin
  if(command==='whoami'){const found=await resolveKey();if(!found)throw new UsageError('No OPI Key. Run opi login, or set the OPIKEY_KEY environment variable.');const k=await new OpiKey({key:found.key,baseUrl:base}).whoami();
   io.out(`${k.name}\t${k.prefix}…`);io.out(`from\t${found.source}`);io.out(`APIs\t${k.access==='all'?'all APIs in your Vault':k.apis.join(', ')||'none yet'}`);io.out(`firewall\t${k.firewall_level}`);io.out(`AI writes\t${k.ai_writes}`);io.out(`expires\t${k.expires_at??'never'}`);return 0;}
 
- if(command==='apis'||command==='vault'){const list=await (await keyClient()).listSecrets();if(!list.length)io.err('This key can\'t use any APIs yet. Add APIs to your Vault, or choose them on the key\'s page.');for(const s of list)io.out(`${s.name}\t${s.service}\t${s.environment}${s.gateway_ready?'':'\t(no base URL: fetch mode only)'}`);return 0;}
-
- if(command==='run'){const separator=args.indexOf('--');const executable=separator>=0?args[separator+1]:undefined;if(!executable)throw new UsageError('opi run -- COMMAND');if(flag(args,'--key'))throw new UsageError('opi run no longer takes --key. It uses the key from opi login or OPIKEY_KEY.');
-  const childEnv={...environment};delete childEnv['OPIKEY'];delete childEnv['OPIKEY_KEY'];delete childEnv['OPIKEY_BASE_URL'];
-  await (await keyClient()).loadSecrets({target:childEnv});
-  return io.run(executable,args.slice(separator+2),childEnv);}
+ if(command==='apis'||command==='vault'){const list=await (await keyClient()).listSecrets();if(!list.length)io.err('This key can\'t use any APIs yet. Add APIs to your Vault, or choose them on the key\'s page.');for(const s of list)io.out(`${s.name}\t${s.service}\t${s.environment}${s.gateway_ready?'':'\t(no base URL yet: add one in the Vault to call it through the gateway)'}`);return 0;}
 
  if(command==='ai'){const end=args.findIndex((a,i)=>i>0&&a.startsWith('--'));const input=args.slice(1,end<0?undefined:end).join(' ').trim();if(!input)throw new UsageError('opi ai "PLAIN-LANGUAGE REQUEST"');return await ai(input,args.slice(1));}
 
@@ -199,7 +236,7 @@ export async function cli(args:string[],io:CliIO,environment:Record<string,strin
   io.out(`used\t${n(u.credits_used)}\t(API calls ${n(u.breakdown.api_calls)} · AI mode ${n(u.breakdown.ai_mode)} · AI Firewall ${n(u.breakdown.ai_firewall)})`);
   io.out(`resets\t${u.resets_at??'—'}`);return 0;}
 
- const removed=REMOVED[command];if(removed){io.err(`opi ${command} was removed in 0.5. ${removed}`);return 64;}
+ const removed=REMOVED[command];if(removed){io.err(`opi ${command} was removed in ${command==='run'?'0.7':'0.5'}. ${removed}`);return 64;}
  const request=COMMANDS.has(command)?null:plainRequest(args);
  if(request)return await ai(request,args);
  io.err(`Unknown command "${command}". To ask in plain language, put the request in quotes: opi "what can you do?"`);io.out(HELP);return 64;

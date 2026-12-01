@@ -31,7 +31,8 @@ describe('.env parsing',()=>{
   expect(skipped.map(s=>s.name)).toEqual(expect.arrayContaining(['NODE_ENV','PORT','NEXT_PUBLIC_SUPABASE_URL','OPIKEY_KEY','DEBUG']));});
  it('detects services from value prefixes',()=>{expect(detectService('X','sk-ant-abc')).toBe('anthropic');expect(detectService('X','ghp_abc')).toBe('github');expect(detectService('X','gsk_abc')).toBe('groq');});
  it('masks values and removes imported lines',()=>{expect(mask('sk-proj-abcdef')).toBe('sk-p••••');const entries=parseEnv(ENV);const out=removeFromEnv(ENV,entries,new Set(['OPENAI_API_KEY']));
-  expect(out).not.toContain('sk-proj-');expect(out).toContain('PORT=3000');expect(out).toContain('opi run --');});
+  expect(out).not.toContain('sk-proj-');expect(out).toContain('PORT=3000');expect(out).toContain('OPIKey gateway');expect(out).not.toContain('opi run');
+  expect(removeFromEnv(ENV,entries,new Set(['NOT_THERE']))).toBe(ENV);});
 });
 
 describe('opi import',()=>{
@@ -45,12 +46,36 @@ describe('opi import',()=>{
   expect(await cli(['import'],fixture({'/app/.env':ENV},'no').io,KEY)).toBe(2);expect(await cli(['import'],fixture({'/app/.env':ENV}).io,KEY)).toBe(2);expect(calls).toHaveLength(0);});
  it('--yes --replace --remove imports a named file and removes only imported lines',async()=>{const {io,written}=fixture({'/app/config/.env.local':ENV});const calls=server(ok);
   expect(await cli(['import','config/.env.local','--yes','--replace','--remove'],io,KEY)).toBe(0);expect(body(calls[0]).on_conflict).toBe('replace');
-  const after=written['/app/config/.env.local']??'';expect(after).not.toContain('OPENAI_API_KEY=');expect(after).toContain('RESEND_API_KEY');expect(after).toContain('PORT=3000');});
- it('explains a missing file and a key without Vault write access',async()=>{const missing=fixture({});expect(await cli(['import'],missing.io,KEY)).toBe(64);expect(missing.err.join()).toContain('No file at .env');
+  const after=written['/app/config/.env.local']??'';expect(after).not.toContain('OPENAI_API_KEY=');expect(after).not.toContain('RESEND_API_KEY=');expect(after).toContain('PORT=3000');expect(after).toContain('NEXT_PUBLIC_SUPABASE_URL=');});
+ it('explains a missing file and a key without Vault write access',async()=>{const missing=fixture({});expect(await cli(['import'],missing.io,KEY)).toBe(64);expect(missing.err.join()).toContain('No .env files found');expect(await cli(['import','prod.env'],missing.io,KEY)).toBe(64);expect(missing.err.join()).toContain('No file at prod.env');
   const {io,err}=fixture({'/app/.env':ENV});server(()=>Response.json({error:{code:'vault_write_not_allowed'}},{status:403}));expect(await cli(['import','--yes'],io,KEY)).toBe(1);expect(err.join()).toContain('vault_write_not_allowed');});
  it('sends large files in batches of 200',async()=>{const big=Array.from({length:250},(_,i)=>`SERVICE_${i}_API_KEY=sk-proj-${'x'.repeat(10)}${i}`).join('\n');const {io}=fixture({'/app/.env':big});
   const calls=server((_,init)=>Response.json({imported:JSON.parse(String(init.body)).secrets.map((s:{name:string})=>({name:s.name,service:'openai',gateway_ready:true})),skipped:[]}));
   expect(await cli(['import','--yes'],io,KEY)).toBe(0);expect(calls.map(c=>body(c).secrets.length)).toEqual([200,50]);});
+});
+
+describe('opi import 0.7: discovery, dry run, JSON, conflicts',()=>{
+ const LOCAL=`OPENAI_API_KEY=sk-proj-abcdefghijklmnop\nSTRIPE_SECRET_KEY=sk_live_9999999999abcdef\nVITE_RESEND_KEY=re_123456789abc\n`;
+ const VARS=`STRIPE_SECRET_KEY=sk_test_1234567890abcdef\nGROQ_API_KEY=gsk_abcdefghijkl\n`;
+ const disk={'/app/.env':ENV,'/app/.env.local':LOCAL,'/app/supabase/functions/.env':VARS};
+ it('--dry-run --json lists names, files, conflicts and warnings, needs no key and sends nothing',async()=>{const {io,out}=fixture(disk);const calls=server(()=>Response.json({}));
+  expect(await cli(['import','--dry-run','--json'],io,{})).toBe(0);expect(calls).toHaveLength(0);
+  const r=JSON.parse(out[0]!);expect(r.dry_run).toBe(true);expect(r.files).toEqual(['.env','.env.local','supabase/functions/.env']);
+  expect(r.keys.find((k:{name:string})=>k.name==='OPENAI_API_KEY').files).toEqual(['.env','.env.local']);
+  expect(r.conflicts).toEqual([{name:'STRIPE_SECRET_KEY',files:['.env','.env.local','supabase/functions/.env']}]);
+  expect(r.warnings.map((w:{name:string})=>w.name)).toEqual(['VITE_RESEND_KEY']);
+  for(const secret of ['sk-proj-','sk_live_','sk_test_','re_123','gsk_','pass@'])expect(out[0]).not.toContain(secret);});
+ it('imports each key once, never a conflicting one, reports JSON and exits 1 to flag the conflict',async()=>{const {io,out}=fixture(disk);
+  const calls=server((_,init)=>Response.json({imported:JSON.parse(String(init.body)).secrets.map((s:{name:string;service?:string})=>({name:s.name,service:s.service??null,gateway_ready:true})),skipped:[]}));
+  expect(await cli(['import','--yes','--json'],io,KEY)).toBe(1);const sent=body(calls[0]).secrets.map((s:{name:string})=>s.name);
+  expect(sent).toEqual(['OPENAI_API_KEY','RESEND_API_KEY','DATABASE_URL','GROQ_API_KEY']);expect(sent).not.toContain('STRIPE_SECRET_KEY');
+  const r=JSON.parse(out[0]!);expect(r.imported.map((x:{name:string})=>x.name)).toEqual(sent);expect(r.conflicts[0].name).toBe('STRIPE_SECRET_KEY');expect(out[0]).not.toContain('sk-proj-');});
+ it('a chosen file resolves the conflict',async()=>{const {io}=fixture(disk);const calls=server(()=>Response.json({imported:[],skipped:[]}));expect(await cli(['import','.env.local','--yes'],io,KEY)).toBe(0);expect(body(calls[0]).secrets.map((s:{name:string})=>s.name)).toEqual(['OPENAI_API_KEY','STRIPE_SECRET_KEY']);});
+ it('--remove after an earlier import deletes lines already in the Vault from every file, and leaves conflicts alone',async()=>{const {io,written}=fixture(disk);
+  server((_,init)=>Response.json({imported:[],skipped:JSON.parse(String(init.body)).secrets.map((s:{name:string})=>({name:s.name,reason:'exists'}))}));
+  expect(await cli(['import','--yes','--remove'],io,KEY)).toBe(1);
+  expect(written['/app/.env']).not.toContain('OPENAI_API_KEY=');expect(written['/app/.env.local']).not.toContain('OPENAI_API_KEY=');expect(written['/app/supabase/functions/.env']).not.toContain('GROQ_API_KEY=');
+  for(const f of ['/app/.env','/app/.env.local','/app/supabase/functions/.env'])expect(written[f]).toContain('STRIPE_SECRET_KEY=');});
 });
 
 describe('opi skill',()=>{

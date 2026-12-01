@@ -37,12 +37,9 @@ describe('which key is used',()=>{
  it('ignores a session token saved by an older CLI and says how to fix it',async()=>{const {io,err}=fixture('opc_old_session');const calls=server(()=>Response.json({}));expect(await cli(['usage'],io,{})).toBe(64);expect(calls).toHaveLength(0);expect(err.join('\n')).toContain('older version of the CLI');});
 });
 
-describe('opi apis and opi run',()=>{
- it('lists API names only',async()=>{const {io,out}=fixture();server(()=>Response.json({secrets:[{name:'openai',service:'OpenAI',environment:'production',gateway_ready:true},{name:'db',service:'Postgres',environment:'production',gateway_ready:false}]}));await cli(['vault'],io,{OPIKEY_KEY:KEY});expect(out).toEqual(['openai\tOpenAI\tproduction','db\tPostgres\tproduction\t(no base URL: fetch mode only)']);});
- it('runs with values only in the child environment, without the OPI Key, and never prints them',async()=>{const {io,out,err}=fixture(KEY);server(()=>Response.json({secrets:{API_TOKEN:'synthetic-private-fixture','httpbin-test':'b'}}));
-  expect(await cli(['run','--','program','arg'],io,{PATH:'/bin',OPIKEY_KEY:KEY,OPIKEY_BASE_URL:'https://opikey.ai'})).toBe(7);
-  expect(io.run).toHaveBeenCalledWith('program',['arg'],{PATH:'/bin',API_TOKEN:'synthetic-private-fixture',HTTPBIN_TEST:'b'});expect([...out,...err].join('\n')).not.toContain('synthetic-private-fixture');});
- it('tells users of the old --key NAME option what changed',async()=>{const {io,err}=fixture(KEY);expect(await cli(['run','--key','agent','--','x'],io,{})).toBe(64);expect(err.join()).toContain('no longer takes --key');});
+describe('opi apis, and opi run removed',()=>{
+ it('lists API names only',async()=>{const {io,out}=fixture();server(()=>Response.json({secrets:[{name:'openai',service:'OpenAI',environment:'production',gateway_ready:true},{name:'db',service:'Postgres',environment:'production',gateway_ready:false}]}));await cli(['vault'],io,{OPIKEY_KEY:KEY});expect(out).toEqual(['openai\tOpenAI\tproduction','db\tPostgres\tproduction\t(no base URL yet: add one in the Vault to call it through the gateway)']);});
+ it('opi run is gone: it explains what to use instead and calls nothing',async()=>{const {io,err}=fixture(KEY);const calls=server(()=>Response.json({}));expect(await cli(['run','--','node','app.js'],io,{})).toBe(64);expect(calls).toHaveLength(0);expect(err.join()).toContain('removed in 0.7');expect(err.join()).toContain('opi call');});
 });
 
 describe('version',()=>{it('prints the package version for opi --version',async()=>{const {io,out}=fixture();expect(await cli(['--version'],io,{})).toBe(0);expect(out).toEqual([JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8')).version]);expect(VERSION).toBe(out[0]);});});

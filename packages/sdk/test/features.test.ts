@@ -26,6 +26,9 @@ describe('AI mode',()=>{
   const calls=server((_,init)=>Response.json(JSON.parse(String(init.body)).confirm_id?done:preview));const o=opi();
   const first=await o.ai('delete customer cus_1');expect(first.status).toBe('needs_confirmation');expect(first.planned_calls?.[0]?.method).toBe('DELETE');
   const second=await o.ai('delete customer cus_1',{confirmId:first.confirm_id!});expect(second.status).toBe('done');expect(body(calls[1])).toEqual({input:'delete customer cus_1',confirm_id:ID});});
+ it('passes through multi-round results: rounds, partial runs and owner approvals',async()=>{server(()=>Response.json({...done,rounds:3,status:'needs_approval',calls:[],reason:'owner_approval_required',request_id:ID}));const r=await opi().ai('refund the duplicate charge');
+  expect(r.status).toBe('needs_approval');expect(r.request_id).toBe(ID);expect(r.rounds).toBe(3);
+  server(()=>Response.json({...done,status:'partial',reason:'round_limit'}));expect((await opi().ai('do a lot')).status).toBe('partial');});
  it('validates input, model and confirm_id before any request',async()=>{const calls=server(()=>Response.json(done));
   await expect(opi().ai('')).rejects.toMatchObject({code:'invalid_request'});await expect(opi().ai('x'.repeat(4001))).rejects.toMatchObject({code:'invalid_request'});
   await expect(opi().ai('hi',{model:'huge' as never})).rejects.toMatchObject({code:'invalid_request'});await expect(opi().ai('hi',{confirmId:'../x'})).rejects.toMatchObject({code:'invalid_request'});expect(calls).toHaveLength(0);});

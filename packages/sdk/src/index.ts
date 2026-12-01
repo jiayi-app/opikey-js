@@ -8,14 +8,20 @@ export type Check={verdict:string;tier?:number;reason?:string;ai?:{used:boolean;
 /** What a request used: API calls, AI tokens and credits. */
 export type Usage={api_calls:number;model:string|null;input_tokens:number;output_tokens:number;model_cost_usd:number;ai_credits:number;call_credits:number;total_credits:number};
 export type AiModel='fast'|'smart';
-export type AiStatus='done'|'needs_confirmation'|'blocked';
-export type AiCall={api:string;method:string;path:string;status:number};
+/** `done`: finished. `partial`: some calls ran, then a limit or failure stopped it (`reason` says which). `failed`: nothing useful ran.
+ * `needs_confirmation`: a risky write is waiting for `confirmId`. `needs_approval`: the owner must approve something in OPIKey first (`request_id`). `blocked`: the AI Firewall stopped it. */
+export type AiStatus='done'|'partial'|'failed'|'needs_confirmation'|'needs_approval'|'blocked';
+export type AiCall={api:string;method:string;path:string;status:number;operation_id?:string};
 export type PlannedCall={api:string;method:string;path:string;body?:unknown};
 /** Response of AI mode (`POST /api/public/v1/ai`). */
 export type AiResult={
  result:string;calls:AiCall[];status:AiStatus;usage:Usage;check:Check;
+ /** How many planning rounds AI mode used. Each round can read the previous round's results. */
+ rounds?:number;
  /** Present when `status` is `needs_confirmation`. Send the same input again with it to run the planned calls. Works once; expires after 15 minutes. */
  confirm_id?:string;planned_calls?:PlannedCall[];reason?:string;
+ /** Present when `status` is `needs_approval`: the approval the owner must give in OPIKey before you send the request again. */
+ request_id?:string;
 };
 export type AiOptions={model?:AiModel;confirmId?:string;signal?:AbortSignal};
 
@@ -24,7 +30,7 @@ export type CallInput={api:string;method?:HttpMethod;path:string;body?:unknown;q
 /** An exact call through the gateway. `response` is the provider's response, unchanged. */
 export type CallResult={response:Response;status:number;ok:boolean;check:Check|null;usage:Usage|null;creditsCharged:number|null};
 
-/** One secret to add to the Vault. `name` is kept as-is (e.g. OPENAI_API_KEY) so `loadSecrets()` and `opi run` give programs the same variable names. */
+/** One secret to add to the Vault. `name` is kept as-is (e.g. OPENAI_API_KEY). */
 export type ImportSecret={name:string;value:string;service?:string;base_url?:string};
 export type ImportResult={imported:{name:string;service:string|null;gateway_ready:boolean}[];skipped:{name:string;reason:'exists'|'invalid'|'not_allowed'|string}[]};
 /** This OPI Key's own settings (`GET /api/public/v1/key`). Never secret values. */
@@ -96,16 +102,6 @@ export async function checkResponse(response:Response):Promise<Response>{if(resp
 /** Parse a JSON header object, ignoring anything malformed. */
 function headerJson<T>(response:Response,name:string):T|null{const raw=response.headers.get(name);if(!raw||raw.length>8192)return null;try{const value:unknown=JSON.parse(raw);return value&&typeof value==='object'&&!Array.isArray(value)?value as T:null;}catch{return null;}}
 function headerNumber(response:Response,name:string){const raw=response.headers.get(name);if(raw===null||!/^\d+(\.\d+)?$/.test(raw.trim()))return null;return Number(raw);}
-
-// ---------------------------------------------------------------------------
-// Environment-name helpers
-// ---------------------------------------------------------------------------
-const ENV_NAME=/^[A-Za-z_][A-Za-z0-9_]*$/;
-const RESERVED=new Set(['__proto__','prototype','constructor']);
-/** Environment-variable name for a secret. Valid names are kept; others are uppercased with every other character turned into "_" (httpbin-test -> HTTPBIN_TEST). */
-export function toEnvName(name:string):string{if(ENV_NAME.test(name))return name;let converted=name.toUpperCase().replace(/[^A-Z0-9_]/g,'_');if(/^[0-9]/.test(converted))converted='_'+converted;return converted;}
-/** Pairs each secret with its environment-variable name. Throws env_name_conflict instead of silently overwriting when two secrets map to one name. */
-export function envEntries(secrets:Record<string,unknown>):{secret:string;env:string;value:string}[]{const seen=new Map<string,string>();const entries:{secret:string;env:string;value:string}[]=[];for(const [secret,value]of Object.entries(secrets)){if(typeof value!=='string')continue;const env=toEnvName(secret);if(RESERVED.has(env)||!ENV_NAME.test(env))continue;const previous=seen.get(env);if(previous!==undefined)throw new OpiError('env_name_conflict',0,`Secrets "${previous}" and "${secret}" both map to ${env}. Rename one of them.`);seen.set(env,secret);entries.push({secret,env,value});}return entries;}
 
 const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const API_NAME=/^[A-Za-z0-9_.-]{1,64}$/;
@@ -189,8 +185,6 @@ export class OpiKey{
  fetch(api:string,path:string,init:RequestInit={}){return this.#request(apiPath(api,path),init);}
  /** Names and metadata of the APIs and secrets this key can use. Never values. */
  async listSecrets():Promise<SecretMetadata[]>{return (await this.#json<{secrets:SecretMetadata[]}>('/api/public/secrets')).secrets;}
- /** Fetch mode: load granted secret values into an environment object (process.env by default). Never overrides existing values unless `override` is set. */
- async loadSecrets(options:{target?:Record<string,string|undefined>;override?:boolean;only?:string[]}={}):Promise<string[]>{const target=options.target??env();if(!target)throw new OpiError('target_required',0,'Provide a target object in this runtime.');const payload=await this.#json<{secrets:Record<string,unknown>}>('/api/public/secrets-fetch');const loaded:string[]=[];for(const {secret,env:name,value}of envEntries(payload.secrets)){if((options.only&&!options.only.includes(secret)&&!options.only.includes(name))||(!options.override&&Object.hasOwn(target,name)))continue;target[name]=value;loaded.push(name);}return loaded;}
  /** @deprecated Use `usage()`. */
  credits():Promise<Credits>{return this.#json<Credits>('/api/public/credits');}
  /** Wait until the owner approves or denies a held request. Returns the final status. */
