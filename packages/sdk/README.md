@@ -24,7 +24,7 @@ const r = await opi.ai('send Sam a receipt for order 1042 with Resend');
 r.status;  // 'done' | 'partial' | 'failed' | 'needs_confirmation' | 'needs_approval' | 'blocked'
 r.result;  // the answer
 r.calls;   // [{ api, method, path, status }]
-r.usage;   // { api_calls, model, input_tokens, output_tokens, model_cost_usd, ai_credits, call_credits, total_credits }
+r.usage;   // { api_calls, model, input_tokens, output_tokens, model_cost_usd, cost_usd, … } (cost_usd = what it cost you, in dollars)
 r.check;   // the AI Firewall's verdict
 r.rounds;  // planning rounds used: each round reads the previous round's results
 
@@ -40,19 +40,19 @@ if (r.status === 'needs_confirmation') {
 ## Exact calls
 
 ```ts
-const { response, check, usage, creditsCharged } = await opi.call({
+const { response, check, usage, costUsd } = await opi.call({
   api: 'stripe', method: 'POST', path: '/v1/refunds', body: { charge: 'ch_123' },
 });
 ```
 
-`api` is the name of the API in your Vault. The provider's response comes back unchanged, including its own error responses. OPIKey errors (credits, key limits, the AI Firewall) throw. `opi.fetch(api, path, init)` returns the raw `Response` and throws on any non-2xx.
+`api` is the name of the API in your Vault. The provider's response comes back unchanged, including its own error responses. OPIKey errors (balance, key limits, the AI Firewall) throw. `costUsd` is what the call cost in dollars. `opi.fetch(api, path, init)` returns the raw `Response` and throws on any non-2xx.
 
 ## Usage
 
 ```ts
 await opi.usage();
-// { credits_left, credits_included, credits_used, extra_credits_left, resets_at,
-//   breakdown: { api_calls, ai_mode, ai_firewall } }
+// { usd_left, usd_included, usd_used, extra_usd_left, resets_at,
+//   breakdown_usd: { api_calls, ai_mode, ai_firewall }, … }
 ```
 
 ## This key
@@ -106,6 +106,7 @@ Never log native fetch errors, request or response bodies, or credentials. Base 
 ## New in 0.5.1
 
 - The key variable is now `OPI_KEY`. `OPIKEY_KEY` and `OPIKEY` still work.
+- Costs are in dollars: `usage.cost_usd`, `call().costUsd` and the `*_usd` fields of `opi.usage()`. The older credit fields still come back (1 credit = $0.0001) and are deprecated.
 
 ## Upgrading from 0.4
 

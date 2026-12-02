@@ -1,5 +1,5 @@
 import {afterEach,describe,expect,it,vi} from 'vitest';
-import {cli,plainRequest,usageLine,usd,type CliIO} from '../src/core';
+import {cli,plainRequest,usageLine,usd,money,type CliIO} from '../src/core';
 afterEach(()=>vi.unstubAllGlobals());
 const ID='10000000-0000-4000-8000-000000000001';
 function fixture(answer:string|null|undefined=undefined){const out:string[]=[];const err:string[]=[];const io:CliIO={out:t=>out.push(t),err:t=>err.push(t),read:async()=>'opc_synthetic',save:async()=>undefined,clear:async()=>undefined,open:()=>undefined,run:vi.fn(async()=>0),...(answer!==undefined?{prompt:vi.fn(async()=>answer)}:{})};return {io,out,err};}
@@ -50,6 +50,16 @@ describe('exact calls and usage',()=>{
 describe('helpers and removed commands',()=>{
  it('plainRequest needs more than one word or a quoted phrase',()=>{expect(plainRequest(['hello'])).toBeNull();expect(plainRequest(['hello there'])).toBe('hello there');expect(plainRequest(['list','apis','--model','fast'])).toBe('list apis');});
  it('usageLine summarises calls, tokens and cost in dollars',()=>{expect(usageLine(usage)).toBe('1 API call · 1,520 in / 310 out tokens (google/gemini-3.1-flash-lite) · $0.0034');expect(usageLine({...usage,input_tokens:0,output_tokens:0,api_calls:2,total_credits:26})).toBe('2 API calls · $0.0026');});
- it('formats dollars: tiny amounts keep 4 decimals and never show $0.00',()=>{expect(usd(13)).toBe('$0.0013');expect(usd(1)).toBe('$0.0001');expect(usd(0)).toBe('$0.00');expect(usd(150000)).toBe('$15.00');expect(usd(100)).toBe('$0.01');expect(usd(0.4)).toBe('$0.0001');});
+ it('formats dollars: tiny amounts keep 4 decimals and never show $0.00',()=>{expect(money(0.001)).toBe('$0.001');expect(money(0.00034)).toBe('$0.0004');expect(money(0.000001)).toBe('$0.0001');expect(money(12.5)).toBe('$12.50');expect(usd(13)).toBe('$0.0013');expect(usd(1)).toBe('$0.0001');expect(usd(0)).toBe('$0.00');expect(usd(150000)).toBe('$15.00');expect(usd(100)).toBe('$0.01');expect(usd(0.4)).toBe('$0.0001');});
  it('removed commands explain what changed and never call the server',async()=>{const calls=server(()=>Response.json({}));for(const command of ['subkey','inbox','keys','secrets','setup']){const {io,err}=fixture();expect(await cli([command],io,KEY)).toBe(64);expect(err.join()).toContain('removed in 0.5');}expect(calls).toHaveLength(0);});
 });
+
+describe('dollar fields from the server',()=>{
+ it('prefers cost_usd, x-opi-cost-usd and the *_usd usage fields when present',async()=>{
+  expect(usageLine({api_calls:1,model:null,input_tokens:0,output_tokens:0,model_cost_usd:0,ai_credits:0,call_credits:13,total_credits:13,cost_usd:0.001})).toBe('1 API call · $0.001');
+  const a=fixture();server(()=>Response.json({},{headers:{'x-opi-cost-usd':'0.001','x-opi-credits-charged':'13'}}));
+  expect(await cli(['call','openai','GET','/v1/models'],a.io,KEY)).toBe(0);expect(a.err.at(-1)).toBe('200 · $0.001');
+  const b=fixture();server(()=>Response.json({usd_left:8.45,usd_included:15,usd_used:6.55,extra_usd_left:0,breakdown_usd:{api_calls:5.2,ai_mode:1.2,ai_firewall:0.15},credits_left:1,credits_included:1,credits_used:1,extra_credits_left:0,resets_at:null,breakdown:{api_calls:0,ai_mode:0,ai_firewall:0}}));
+  expect(await cli(['usage'],b.io,KEY)).toBe(0);expect(b.out[0]).toBe('$8.45 of $15.00 left this month');expect(b.out[1]).toContain('API calls $5.20');});
+});
+

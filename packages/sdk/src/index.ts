@@ -5,8 +5,13 @@ export type SecretMetadata={id:string;name:string;service:string;description:str
 
 /** The AI Firewall's verdict on a request. */
 export type Check={verdict:string;tier?:number;reason?:string;ai?:{used:boolean;why:string|null};[field:string]:unknown};
-/** What a request used: API calls, AI tokens and credits. */
-export type Usage={api_calls:number;model:string|null;input_tokens:number;output_tokens:number;model_cost_usd:number;ai_credits:number;call_credits:number;total_credits:number};
+/**
+ * What a request used: API calls, AI tokens and what it cost in dollars (`cost_usd`).
+ * The *_credits fields are the older unit (1 credit = $0.0001) and stay for compatibility.
+ */
+export type Usage={api_calls:number;model:string|null;input_tokens:number;output_tokens:number;model_cost_usd:number;
+ cost_usd?:number;calls_cost_usd?:number;ai_cost_usd?:number;
+ ai_credits:number;call_credits:number;total_credits:number};
 export type AiModel='fast'|'smart';
 /** `done`: finished. `partial`: some calls ran, then a limit or failure stopped it (`reason` says which). `failed`: nothing useful ran.
  * `needs_confirmation`: a risky write is waiting for `confirmId`. `needs_approval`: the owner must approve something in OPIKey first (`request_id`). `blocked`: the AI Firewall stopped it. */
@@ -28,14 +33,20 @@ export type AiOptions={model?:AiModel;confirmId?:string;signal?:AbortSignal};
 export type HttpMethod='GET'|'HEAD'|'POST'|'PUT'|'PATCH'|'DELETE'|'OPTIONS';
 export type CallInput={api:string;method?:HttpMethod;path:string;body?:unknown;query?:Record<string,string|number|boolean|undefined>;headers?:HeadersInit;signal?:AbortSignal};
 /** An exact call through the gateway. `response` is the provider's response, unchanged. */
-export type CallResult={response:Response;status:number;ok:boolean;check:Check|null;usage:Usage|null;creditsCharged:number|null};
+export type CallResult={response:Response;status:number;ok:boolean;check:Check|null;usage:Usage|null;
+ /** What this call cost in dollars (x-opi-cost-usd), or null if the server didn't say. */
+ costUsd:number|null;
+ /** Deprecated: the older credit unit (1 credit = $0.0001). Use costUsd. */
+ creditsCharged:number|null};
 
 /** One secret to add to the Vault. `name` is kept as-is (e.g. OPENAI_API_KEY). */
 export type ImportSecret={name:string;value:string;service?:string;base_url?:string};
 export type ImportResult={imported:{name:string;service:string|null;gateway_ready:boolean}[];skipped:{name:string;reason:'exists'|'invalid'|'not_allowed'|string}[]};
 /** This OPI Key's own settings (`GET /api/public/v1/key`). Never secret values. */
 export type KeyInfo={id:string;name:string;prefix:string;access:'all'|'selected';apis:string[];firewall_level:string;ai_writes:string;expires_at:string|null};
-export type AccountUsage={credits_left:number;credits_included:number;credits_used:number;extra_credits_left:number;resets_at:string|null;breakdown:{api_calls:number;ai_mode:number;ai_firewall:number}};
+/** This month's usage. The *_usd fields are dollars; the credit fields are the older unit (1 credit = $0.0001). */
+export type AccountUsage={usd_left?:number;usd_included?:number;usd_used?:number;extra_usd_left?:number;breakdown_usd?:{api_calls:number;ai_mode:number;ai_firewall:number};
+ credits_left:number;credits_included:number;credits_used:number;extra_credits_left:number;resets_at:string|null;breakdown:{api_calls:number;ai_mode:number;ai_firewall:number}};
 /** @deprecated Use `usage()`. */
 export type Credits={balance:number;monthly_remaining:number;purchased_remaining:number;next_grant_at:string|null};
 
@@ -54,7 +65,7 @@ export class OpiEncryptionUnavailableError extends OpiError{}
 export class OpiTimeoutError extends OpiError{}
 /** The AI Firewall or the key's approval rules held the request for the owner. */
 export class OpiApprovalRequiredError extends OpiError{constructor(code:string,status:number,readonly approvalId:string,details:Record<string,string|number|boolean|null>={}){super(code,status,'Owner approval is required.',details);}}
-/** 402: the account is out of credits. `details.needed` / `details.available` when provided. */
+/** 402: the account's balance has run out. `details.needed` / `details.available` when provided. */
 export class OpiInsufficientCreditsError extends OpiError{}
 /** 429: this OPI Key's own call or credit limit is used up. */
 export class OpiBudgetExhaustedError extends OpiError{}
@@ -75,7 +86,7 @@ const env=()=> (globalThis as typeof globalThis&{process?:{env?:Record<string,st
 export function secureBaseUrl(value:string){const url=new URL(value);if(url.username||url.password||url.search||url.hash||url.pathname!=='/'||!(url.protocol==='https:'||(url.protocol==='http:'&&url.hostname==='localhost')))throw new OpiError('invalid_base_url',0,'Use HTTPS, or http://localhost for development.');return url.origin;}
 const safeMessages:Record<string,string>={
  invalid_key:'OPI Key is invalid or revoked.',missing_key:'An OPI Key is required.',forbidden:'Access denied.',mode_disabled:'This connection mode is disabled for this key.',
- encryption_unavailable:'Encryption is temporarily unavailable.',insufficient_credits:'Not enough OPIKey credits.',
+ encryption_unavailable:'Encryption is temporarily unavailable.',insufficient_credits:'Not enough OPIKey balance.',
  budget_exhausted:'This OPI Key has used its credit limit.',calls_exhausted:'This OPI Key has used its call limit.',call_limit_reached:'This OPI Key has reached its call limit.',
  key_paused:'This OPI Key is paused.',key_expired:'This OPI Key has expired.',rate_limited:'Too many requests. Try again shortly.',not_found:'Not found.',
  browser_origin_blocked:'OPI Keys can\'t be used from browser code. Call OPIKey from your server or agent, or allow this origin on the key.',
@@ -148,7 +159,7 @@ export class OpiKey{
 
  /**
   * Exact call through the gateway. The real API key is added by OPIKey and never reaches your code.
-  * Errors from OPIKey (credits, limits, the AI Firewall) throw; the provider's own error responses are returned as they are.
+  * Errors from OPIKey (balance, limits, the AI Firewall) throw; the provider's own error responses are returned as they are.
   */
  async call(input:CallInput):Promise<CallResult>{
   const method=(input.method??'GET').toUpperCase() as HttpMethod;if(!METHODS.has(method))throw new OpiError('invalid_request',0,'Unsupported HTTP method.');
@@ -160,7 +171,7 @@ export class OpiKey{
    else{body=JSON.stringify(input.body);if(!headers.has('content-type'))headers.set('content-type','application/json');}}
   const response=await this.#send(path,{method,headers,...(body!==undefined?{body}:{}),...(input.signal?{signal:input.signal}:{})});
   if(!response.ok){const {code,details}=await errorCode(response);if(OPIKEY_CODES.has(code)||response.status===401||response.status===402)throw typedError(code,response.status,details);}
-  return {response,status:response.status,ok:response.ok,check:headerJson<Check>(response,'x-opi-check'),usage:headerJson<Usage>(response,'x-opi-usage'),creditsCharged:headerNumber(response,'x-opi-credits-charged')};
+  return {response,status:response.status,ok:response.ok,check:headerJson<Check>(response,'x-opi-check'),usage:headerJson<Usage>(response,'x-opi-usage'),costUsd:headerNumber(response,'x-opi-cost-usd'),creditsCharged:headerNumber(response,'x-opi-credits-charged')};
  }
 
  /** This key's name, prefix, access, AI Firewall level, AI writes setting and expiry. Never secret values. */
@@ -168,7 +179,7 @@ export class OpiKey{
  /** Revoke this OPI Key. It stops working immediately. A key can revoke only itself. */
  async revokeThisKey():Promise<void>{await this.#request('/api/public/v1/key/revoke',{method:'POST'});}
 
- /** This month's credits: left, included, used, extra, reset date and a breakdown into API calls, AI mode and AI Firewall. */
+ /** This month's usage in dollars (and the older credit fields): left, included, used, extra, reset date and a breakdown into API calls, AI mode and AI Firewall. */
  usage():Promise<AccountUsage>{return this.#json<AccountUsage>('/api/public/usage');}
 
  /**
