@@ -30,7 +30,7 @@ const HELP=`OPIKey CLI: AI-native API Gateway. Commands work as \`opi\` or \`opi
   opi skill install --agent claude-code|codex|openclaw|hermes|agents
                                    teach an AI agent to use OPIKey (writes the OPIKey SKILL.md)
   opi skill show                   print the skill file
-  opi usage                        this month's credits: left, used and where they went
+  opi usage                        this month's usage in dollars: left, used and where it went
 
 The OPI Key comes from OPI_KEY if set (the older OPIKEY_KEY and OPIKEY also work), otherwise from opi login. It's never read from an argument, so it stays out of your shell history.`;
 
@@ -49,13 +49,17 @@ const REMOVED:Record<string,string>={
 const METHODS=new Set(['GET','HEAD','POST','PUT','PATCH','DELETE','OPTIONS']);
 const KEY_FORMAT=/^opk_[A-Za-z0-9_]{8,200}$/;
 const n=(value:number)=>value.toLocaleString('en-US');
+/** OPIKey shows prices in dollars: 1 credit = $0.0001. The API still reports credits. */
+export const USD_PER_CREDIT=0.0001;
+/** "$0.0013" under a cent, "$14.87" otherwise. A non-zero amount never shows as $0.00. */
+export function usd(credits:number){const units=Math.ceil(Math.max(0,credits));if(units===0)return '$0.00';if(units<100)return '$0.'+String(units).padStart(4,'0').replace(/0+$/,'');return '$'+(units/10000).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});}
 
 /** One line about what a request used, for stderr. */
-export function usageLine(u:Usage|null|undefined){if(!u)return '';const parts=[`${n(u.api_calls)} API call${u.api_calls===1?'':'s'}`];if(u.input_tokens||u.output_tokens)parts.push(`${n(u.input_tokens)} in / ${n(u.output_tokens)} out tokens${u.model?` (${u.model})`:''}`);parts.push(`${n(u.total_credits)} credits`);return parts.join(' · ');}
+export function usageLine(u:Usage|null|undefined){if(!u)return '';const parts=[`${n(u.api_calls)} API call${u.api_calls===1?'':'s'}`];if(u.input_tokens||u.output_tokens)parts.push(`${n(u.input_tokens)} in / ${n(u.output_tokens)} out tokens${u.model?` (${u.model})`:''}`);parts.push(usd(u.total_credits));return parts.join(' · ');}
 
 /**
  * The text of a plain-language request: everything before the first flag.
- * A single unknown word is treated as a typo, not as an AI request, so a mistyped command never spends credits.
+ * A single unknown word is treated as a typo, not as an AI request, so a mistyped command never costs anything.
  */
 export function plainRequest(args:string[]){const end=args.findIndex(a=>a.startsWith('--'));const words=(end<0?args:args.slice(0,end));const text=words.join(' ').trim();return words.length>1||/\s/.test(words[0]??'')?text:null;}
 
@@ -244,12 +248,12 @@ export async function cli(args:string[],io:CliIO,environment:Record<string,strin
   const raw=flag(args,'--data');let data:unknown;if(raw!==undefined){try{data=JSON.parse(raw);}catch{throw new UsageError('--data must be valid JSON.');}}
   const r=await (await keyClient()).call({api,method:method as HttpMethod,path,...(data!==undefined?{body:data}:{}),...(io.signal?{signal:io.signal}:{})});
   const text=await r.response.text();if(text)io.out(text);
-  const parts=[String(r.status)];if(r.check?.verdict)parts.push(r.check.verdict);if(r.creditsCharged!==null)parts.push(`${n(r.creditsCharged)} credits`);io.err(parts.join(' · '));
+  const parts=[String(r.status)];if(r.check?.verdict)parts.push(r.check.verdict);if(r.creditsCharged!==null)parts.push(usd(r.creditsCharged));io.err(parts.join(' · '));
   return r.ok?0:1;}
 
  if(command==='usage'||command==='credits'){const u=await (await keyClient()).usage();
-  io.out(`${n(u.credits_left)} of ${n(u.credits_included)} credits left${u.extra_credits_left?` (+${n(u.extra_credits_left)} extra)`:''}`);
-  io.out(`used\t${n(u.credits_used)}\t(API calls ${n(u.breakdown.api_calls)} · AI mode ${n(u.breakdown.ai_mode)} · AI Firewall ${n(u.breakdown.ai_firewall)})`);
+  io.out(`${usd(u.credits_left)} of ${usd(u.credits_included)} left this month${u.extra_credits_left?` (+${usd(u.extra_credits_left)} extra)`:''}`);
+  io.out(`used\t${usd(u.credits_used)}\t(API calls ${usd(u.breakdown.api_calls)} · AI mode ${usd(u.breakdown.ai_mode)} · AI Firewall ${usd(u.breakdown.ai_firewall)})`);
   io.out(`resets\t${u.resets_at??'—'}`);return 0;}
 
  const removed=REMOVED[command];if(removed){io.err(`opi ${command} was removed in ${command==='run'?'0.7':'0.5'}. ${removed}`);return 64;}

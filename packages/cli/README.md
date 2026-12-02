@@ -33,17 +33,17 @@ For CI and scripts, set `OPI_KEY` instead (the older `OPIKEY_KEY` and `OPIKEY` a
 
 | Command | What it does |
 |---|---|
-| `opi "send Sam a receipt for order 1042 with Resend"` | **AI mode.** OPIKey's AI picks the APIs, makes the calls and prints the result on stdout. The calls made and the credits used go to stderr. |
+| `opi "send Sam a receipt for order 1042 with Resend"` | **AI mode.** OPIKey's AI picks the APIs, makes the calls and prints the result on stdout. The calls made and what they cost go to stderr. |
 | `opi ai "REQUEST" [--model fast\|smart] [--confirm ID]` | The same, explicitly. `smart` costs much more per request. |
-| `opi call API METHOD PATH [--data JSON]` | Exact call through the gateway, e.g. `opi call openai GET /v1/models`. Prints the provider's body, plus a status line with the Firewall verdict and credits. |
+| `opi call API METHOD PATH [--data JSON]` | Exact call through the gateway, e.g. `opi call openai GET /v1/models`. Prints the provider's body, plus a status line with the Firewall verdict and the cost. |
 | `opi apis` | The APIs this key can use (names only, never values). |
-| `opi usage` | This month's credits: left, used (API calls, AI mode, AI Firewall) and the reset date. |
+| `opi usage` | This month's usage in dollars: left, used (API calls, AI mode, AI Firewall) and the reset date. |
 | `opi import [FILE] [--dry-run] [--json] [--yes] [--remove] [--replace] [--all]` | Brings the API keys in your `.env` files into your Vault. See below. |
 | `opi skill install --agent claude-code\|codex\|openclaw\|hermes\|agents` | Teaches an AI agent to use OPIKey by writing the OPIKey `SKILL.md` into its skills folder. `opi skill show` prints it. |
 
 **Previews before risky writes.** When AI mode wants to delete, send to many people, pay or change permissions, it shows the planned calls first. On a terminal it asks you to type `yes`. Without a terminal (agents, scripts), it prints the confirm id and exits 2. Run the same request again with `--confirm ID` to go ahead. A confirm id works once, within 15 minutes.
 
-A single unknown word (a typo) is never sent to AI mode, so a mistyped command doesn't spend credits. Quote your request.
+A single unknown word (a typo) is never sent to AI mode, so a mistyped command doesn't cost anything. Quote your request.
 
 **Approvals.** If AI mode needs the owner to approve something first (turning on an API for the key, or a request the AI Firewall held), it prints the request id and exits 2. Approve it in OPIKey, then run the same request again. If AI mode stops part-way (a limit, or some calls failed), it prints what it did and exits 1.
 
@@ -89,6 +89,7 @@ Restart the agent. It then runs `opi` commands with the key from `opi login`, an
 ## New in 0.8
 
 - One-line import: `npx -y @opikey/cli import` signs you in if needed, then imports. The approval page opens with the code filled in and lists the key names it will import.
+- Costs are shown in dollars (an API call is $0.0013), matching opikey.ai.
 
 ## New in 0.7.1
 
