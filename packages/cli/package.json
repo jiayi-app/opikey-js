@@ -1,14 +1,16 @@
 {
   "name": "@opikey/cli",
   "version": "0.8.0",
-  "description": "OPIKey CLI for the AI-native API Gateway: plain-language AI mode requests, exact API calls, usage and moving your .env keys into your Vault, all with one OPI Key.",
+  "description": "OPIKey CLI: one OPIKey for every key. Approve this computer, add Ring-back to your app with opi init, make AI mode and exact API calls, and move your .env keys into your Vault.",
   "keywords": [
     "opikey",
     "cli",
-    "api-gateway",
-    "ai-native",
+    "ring-back",
+    "two-factor",
+    "api-keys",
     "ai-agents",
-    "secrets"
+    "secrets",
+    "mcp"
   ],
   "license": "MIT",
   "homepage": "https://opikey.ai/docs",
@@ -38,7 +40,7 @@
     "test": "vitest run --config vitest.config.ts"
   },
   "dependencies": {
-    "@opikey/sdk": "^0.5.1",
+    "@opikey/sdk": "^0.6.0",
     "@napi-rs/keyring": "2.1.2"
   },
   "devDependencies": {

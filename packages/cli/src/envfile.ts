@@ -42,6 +42,10 @@ const BY_NAME:[RegExp,string][]=[
  [/^SENDGRID/,'sendgrid'],[/^(GOOGLE|GEMINI)/,'google'],[/^GROQ/,'groq'],[/^PERPLEXITY/,'perplexity'],[/^TAVILY/,'tavily'],[/^FIRECRAWL/,'firecrawl'],[/^EXA_/,'exa'],
  [/^BRAVE/,'brave'],[/^TWILIO/,'twilio'],[/^POSTMARK/,'postmark'],[/^MAILGUN/,'mailgun'],[/^REPLICATE/,'replicate'],[/^(HUGGINGFACE|HF)_/,'huggingface'],[/^SUPABASE/,'supabase'],
 ];
+/** Variables the OPIKey setup itself needs on the server (they stay in env). */
+const SETUP_VARS=/^(SUPABASE_URL|SUPABASE_SERVICE_ROLE_KEY|SUPABASE_ANON_KEY|DATABASE_URL|OPI_|OPIKEY)/;
+/** A variable name that probably holds a provider API key your code should stop reading (for `opi init`'s list of calls to switch). */
+export function looksLikeProviderSecret(name:string){const upper=name.toUpperCase();return SECRET_NAME.test(upper)&&!PUBLIC_PREFIX.test(upper)&&!SETUP_VARS.test(upper)&&!NOT_SECRET.has(upper);}
 /** Service from the value's format alone, e.g. sk_live_ → stripe. Only real secret formats are listed, so a match means the value is a secret. */
 export function serviceByValue(value:string):string|undefined{for(const [re,s]of BY_VALUE)if(re.test(value))return s;return undefined;}
 export function detectService(name:string,value:string):string|undefined{const byValue=serviceByValue(value);if(byValue)return byValue;const upper=name.toUpperCase();for(const [re,s]of BY_NAME)if(re.test(upper))return s;return undefined;}
