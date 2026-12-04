@@ -19,11 +19,11 @@ io.files={cwd:process.cwd(),home:homedir(),join,
   await walk(dir,0);return out;}};
 // Typed confirmations for AI mode previews. Only on an interactive terminal; otherwise the CLI prints the confirm id and exits 2.
 io.prompt=async question=>{if(!process.stdin.isTTY||!process.stderr.isTTY)return null;const rl=createInterface({input:process.stdin,output:process.stderr});try{return await rl.question(question);}catch{return null;}finally{rl.close();}};
-// opi dev and package installs: the child gets this terminal and the extra variables (never printed).
+// Child processes get this terminal and the extra variables (never printed).
 io.run=(command,args,env)=>new Promise(resolve=>{const child=spawn(command,args,{stdio:'inherit',env:{...process.env,...env},shell:process.platform==='win32'});child.on('error',()=>resolve(127));child.on('exit',(code,signal)=>resolve(code??(signal?130:1)));});
 io.lines=()=>createInterface({input:process.stdin,crlfDelay:Infinity});
 const argv=process.argv.slice(2);
-// Requests that can take a while stop cleanly on Ctrl+C. opi dev and opi mcp handle their own lifetime.
-const LOCAL=new Set(['login','logout','whoami','project','projects','apis','vault','import','init','ringback','devices','dev','mcp','skill','prompt','usage','help','--help','-h','version','--version','-v']);
+// Requests that can take a while stop cleanly on Ctrl+C. opi mcp handles its own lifetime.
+const LOCAL=new Set(['login','logout','whoami','key','project','projects','apis','vault','import','devices','mcp','skill','prompt','usage','help','--help','-h','version','--version','-v']);
 if(argv[0]!==undefined&&!LOCAL.has(argv[0])){const controller=new AbortController();io.signal=controller.signal;process.once('SIGINT',()=>controller.abort());process.once('SIGTERM',()=>controller.abort());}
 try{process.exitCode=await cli(argv,io,process.env);}catch{if(io.signal?.aborted){process.exitCode=130;}else{io.err('OPI command failed. Check this computer\'s approval (opi whoami) and your connection.');process.exitCode=1;}}

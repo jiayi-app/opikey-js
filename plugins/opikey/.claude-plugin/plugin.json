@@ -1,7 +1,7 @@
 {
   "name": "opikey",
   "version": "0.3.0",
-  "description": "Call the APIs in your OPIKey Vault from Claude Code with this computer's approval, and add Ring-back to your apps, without pasting raw API keys.",
+  "description": "Call the APIs in your OPIKey Vault from Claude Code with this computer's approval: one key for every key.",
   "author": {
     "name": "OPIKey",
     "url": "https://opikey.ai"
@@ -12,7 +12,6 @@
   "keywords": [
     "api-keys",
     "secrets",
-    "opikey",
-    "ring-back"
+    "opikey"
   ]
 }

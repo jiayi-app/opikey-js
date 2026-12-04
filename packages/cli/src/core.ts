@@ -1,7 +1,6 @@
 import {OpiKey,OpiError,OpiAuthError,OpiDeviceError,secureBaseUrl,checkResponse,type AiResult,type AiModel,type HttpMethod,type Usage,type ImportSecret} from '@opikey/sdk';
 import {parseEnv,pickSecrets,removeFromEnv,DISCOVER_FILES,EXPOSED,type EnvEntry} from './envfile.js';
 import {SKILL_MD,SKILL_TARGETS,isSkillTarget} from './skill.js';
-import {planInit,findProviderKeyReads,type Project as InitProject} from './init.js';
 
 export type CliIO={out:(text:string)=>void;err:(text:string)=>void;
  /** The approved-computer session saved by `opi login` (OS keychain, or a private 0600 file). */
@@ -11,7 +10,7 @@ export type CliIO={out:(text:string)=>void;err:(text:string)=>void;
  prompt?:(question:string)=>Promise<string|null>;
  /** Used to name this computer on the approval page. */
  hostname?:string;
- /** Runs a program (opi dev, package installs) with extra environment variables and returns its exit code. */
+ /** Runs a program with extra environment variables and returns its exit code. */
  run?:(command:string,args:string[],env:Record<string,string>)=>Promise<number>;
  /** Lines from stdin, for opi mcp. */
  lines?:()=>AsyncIterable<string>;
@@ -22,23 +21,16 @@ export type CliIO={out:(text:string)=>void;err:(text:string)=>void;
 
 const HELP=`OPIKey CLI: one key for every key. Commands work as \`opi\` or \`opikey\`.
 
-  opi login [--project NAME]       approve this computer for your projects (in your browser, with your authenticator)
+  opi login [--key NAME]           approve this computer for your OPI keys (in your browser, with your authenticator)
   opi logout                       remove this computer's approval
-  opi whoami                       which project this computer acts as, and its Leak protection status
-  opi project [NAME|ID]            list this computer's projects, or choose the default one
-
-  opi init [--dry-run] [--json] [--yes] [--no-install]
-                                   add Leak protection to the app in this folder: the doorbell route, the code list (opikey_codes)
-                                   and the OPIKey client. --yes also imports the API keys in your .env files
-  opi ringback [status|test|register URL]
-                                   check Leak protection, test the doorbell end to end, or send a doorbell address to OPIKey
-  opi dev -- COMMAND [ARGS]        run your app on this computer as an approved computer (no doorbell needed locally)
+  opi whoami                       which OPI key this computer acts as
+  opi key [NAME|ID]                list your OPI keys, or choose the default one
 
   opi "PLAIN-LANGUAGE REQUEST"     AI mode: OPIKey checks the plan, makes the API calls and prints the result
   opi ai "REQUEST" [--model fast|smart] [--confirm ID]
   opi call API METHOD PATH [--data JSON]
                                    exact call through the gateway, e.g. opi call openai GET /v1/models
-  opi apis                         the APIs this project can use (names only, never values)
+  opi apis                         the APIs this OPI key can use (names only, never values)
   opi import [FILE] [--dry-run] [--json] [--yes] [--remove] [--replace] [--all]
                                    bring the API keys in your .env files into your Vault. Without FILE it checks
                                    .env, .env.local, .env.development, .env.production, supabase/functions/.env and .dev.vars
@@ -49,7 +41,6 @@ const HELP=`OPIKey CLI: one key for every key. Commands work as \`opi\` or \`opi
   opi prompt                       print the setup prompt for AI coding agents
   opi usage                        this month's usage in dollars
 
-Every call carries a one-time code that your app confirms (Leak protection), or comes from an approved computer.
 On this computer the CLI uses the approval from opi login; otherwise OPI_KEY. Keys are never read from arguments.`;
 
 /** Value after a flag, or undefined. A flag never consumes another flag or anything after "--". */
@@ -57,12 +48,14 @@ function flag(args:string[],name:string){const end=args.indexOf('--');const i=ar
 class UsageError extends Error{}
 /** Kept in step with package.json by a test. */
 export const VERSION='0.8.0';
-const COMMANDS=new Set(['login','logout','whoami','project','projects','apis','vault','import','init','ringback','dev','devices','mcp','skill','prompt','ai','call','usage','help','--help','-h','version','--version','-v']);
+const COMMANDS=new Set(['login','logout','whoami','key','project','projects','apis','vault','import','devices','mcp','skill','prompt','ai','call','usage','help','--help','-h','version','--version','-v']);
 /** Commands that were removed with the features they used. */
 const REMOVED:Record<string,[string,string]>={
- run:['0.7','OPIKey no longer hands secret values to programs. To run your app locally, use opi dev -- <command>.'],
+ run:['0.7','OPIKey no longer hands secret values to programs. Set OPI_KEY for your app and call APIs through @opikey/sdk.'],
+ init:['0.8','Leak protection was removed: there is nothing to set up. Install @opikey/sdk, set OPI_KEY on your server and use opi.call(...).'],
+ ringback:['0.8','Leak protection was removed.'],dev:['0.8','Leak protection was removed: run your app normally with OPI_KEY set on the server.'],
  credits:['0.8','Use opi usage.'],
- keys:['0.5','Manage OPI Keys on the Projects page at opikey.ai.'],secrets:['0.5','Use opi apis to see what this project can use.'],setup:['0.5','Use opi init.'],
+ keys:['0.5','Use opi key to list your OPI keys.'],secrets:['0.5','Use opi apis to see what this OPI key can use.'],setup:['0.5','Install @opikey/sdk and set OPI_KEY on your server.'],
  subkey:['0.5','Sub-keys were removed. Use one OPI Key per app.'],inbox:['0.5','Agent Inbox was removed.'],
 };
 const METHODS=new Set(['GET','HEAD','POST','PUT','PATCH','DELETE','OPTIONS']);
@@ -89,20 +82,18 @@ export function parseSession(raw:string|null):Session|'old'|null{
   return {v:1,device_token:s.device_token,device_id:typeof s.device_id==='string'?s.device_id:'',device_name:typeof s.device_name==='string'?s.device_name.slice(0,80):'this computer',projects,...(typeof s.project==='string'&&projects.some(p=>p.id===s.project)?{project:s.project}:{})};}
  catch{return null;}
 }
-const RINGBACK_LABEL:Record<string,string>={not_set_up:'not set up',checking:'checking',waiting:'waiting for your approval',working:'working',not_answering:'not answering',paused:'key paused (unknown code)'};
-const STEP_LABEL:Record<string,string>={reached:'Reached your app',signature:'Signature accepted',saved:'Code saved',confirmed:'Code confirmed and crossed off'};
 
 export async function cli(args:string[],io:CliIO,environment:Record<string,string|undefined>,send:typeof fetch=(...a)=>globalThis.fetch(...a)):Promise<number>{
  const base=secureBaseUrl(environment['OPI_BASE_URL']??environment['OPIKEY_BASE_URL']??'https://opikey.ai');const command=args[0];
  const envName=()=>(['OPI_KEY','OPIKEY_KEY','OPIKEY'] as const).find(name=>environment[name])??null;
  const envKey=()=>{const name=envName();return name?environment[name]??'':'';};
  async function session():Promise<Session|null>{const s=parseSession(await io.read());if(s==='old'){io.err('Your saved sign-in is from an older version of the CLI. Run opi login to approve this computer.');return null;}return s;}
- function chooseProject(s:Session,wanted=flag(args,'--project')??environment['OPI_PROJECT']):Project{
-  if(wanted){const p=s.projects.find(x=>x.id===wanted||x.name.toLowerCase()===wanted.toLowerCase());if(!p)throw new UsageError(`This computer isn't approved for "${wanted}". Its projects: ${s.projects.map(x=>x.name).join(', ')||'none'}. Run opi login to add it.`);return p;}
+ function chooseProject(s:Session,wanted=flag(args,'--key')??flag(args,'--project')??environment['OPI_PROJECT']):Project{
+  if(wanted){const p=s.projects.find(x=>x.id===wanted||x.name.toLowerCase()===wanted.toLowerCase());if(!p)throw new UsageError(`This computer isn't approved for "${wanted}". Its OPI keys: ${s.projects.map(x=>x.name).join(', ')||'none'}. Run opi login to add it.`);return p;}
   const p=s.projects.find(x=>x.id===s.project)??(s.projects.length===1?s.projects[0]:undefined);
-  if(!p)throw new UsageError(s.projects.length?`Choose a project: opi project <name> (${s.projects.map(x=>x.name).join(', ')}).`:'This computer has no approved projects. Run opi login.');
+  if(!p)throw new UsageError(s.projects.length?`Choose an OPI key: opi key <name> (${s.projects.map(x=>x.name).join(', ')}).`:'This computer has no approved OPI keys. Run opi login.');
   return p;}
- /** Approved computer first (calls work without a doorbell), otherwise OPI_KEY. */
+ /** Approved computer first, otherwise OPI_KEY. */
  async function client():Promise<{opi:OpiKey;source:string;project?:Project;session?:Session}>{
   const s=await session();if(s){const project=chooseProject(s);return {opi:new OpiKey({device:s.device_token,project:project.id,baseUrl:base}),source:`this computer (${s.device_name})`,project,session:s};}
   const key=envKey();if(key)return {opi:new OpiKey({key,baseUrl:base}),source:`the ${envName()} environment variable`};
@@ -157,7 +148,7 @@ export async function cli(args:string[],io:CliIO,environment:Record<string,strin
    if(result.ok&&body.device_token){
     const s=parseSession(JSON.stringify({v:1,device_token:body.device_token,device_id:body.device_id??'',device_name:body.device_name??name,projects:body.projects??[]}));
     if(!s||s==='old'){io.err('OPIKey returned an unexpected approval. Nothing was saved.');return null;}
-    const wanted=flag(args,'--project');const chosen=wanted?s.projects.find(p=>p.id===wanted||p.name.toLowerCase()===wanted.toLowerCase()):s.projects.length===1?s.projects[0]:undefined;
+    const wanted=flag(args,'--key')??flag(args,'--project');const chosen=wanted?s.projects.find(p=>p.id===wanted||p.name.toLowerCase()===wanted.toLowerCase()):s.projects.length===1?s.projects[0]:undefined;
     const saved:Session={...s,...(chosen?{project:chosen.id}:{})};await io.save(JSON.stringify(saved));
     say(`Approved "${saved.device_name}" for ${saved.projects.map(p=>p.name).join(', ')||'no projects'}.${saved.projects.length>1&&!chosen?' Choose the default with opi project <name>.':''} Remove it any time on the OPI Key tab or with opi logout.`);
     return saved;}
@@ -241,65 +232,12 @@ export async function cli(args:string[],io:CliIO,environment:Record<string,strin
    for(const r of imported)io.out(`imported\t${r.name}\t${r.service??'secret'}`);
    for(const r of notImported)io.out(`skipped\t${r.name}\t${r.reason==='exists'?'already in your Vault (use --replace to overwrite)':r.reason}`);
    for(const r of removed)io.err(`Removed ${r.names.length} line${r.names.length===1?'':'s'} from ${r.file}: ${r.names.join(', ')}`);
-   if(!argv.includes('--remove'))io.err(`\nNext:\n  1. Add Leak protection and switch your code to opi.call(...): opi init\n  2. After a test call through OPIKey works: opi import --yes --remove\n  3. Rotate any key that was ever committed, shared or put in a frontend variable. Moving it doesn't un-leak it.`);}
+   if(!argv.includes('--remove'))io.err(`
+Next:
+  1. Switch your code to opi.call(...) with @opikey/sdk and set OPI_KEY on your server
+  2. After a test call through OPIKey works: opi import --yes --remove
+  3. Rotate any key that was ever committed, shared or put in a frontend variable. Moving it doesn't un-leak it.`);}
   return notImported.some(r=>r.reason!=='exists')||conflicts.length?1:0;
- }
-
- /** Add Leak protection to the app in this folder. Never overwrites a file and never touches .env values. */
- async function init():Promise<number>{
-  const files=io.files;if(!files)throw new UsageError('opi init is not available in this environment.');
-  const json=args.includes('--json');const dryRun=args.includes('--dry-run');
-  const at=(p:string)=>files.join(files.cwd,...p.split('/'));
-  const cache=new Map<string,string|null>();const read=async(p:string)=>{if(!cache.has(p))cache.set(p,await files.read(at(p)));return cache.get(p)??null;};
-  const listed=files.list?await files.list(files.cwd).catch(()=>[] as string[]):[];const listedSet=new Set(listed);
-  for(const p of ['package.json','supabase/config.toml','tsconfig.json','wrangler.toml','wrangler.jsonc','wrangler.json','src/app/layout.tsx','src/app/layout.jsx','src/app/layout.js'])await read(p);
-  let pkg:Record<string,unknown>|null=null;try{const raw=await read('package.json');pkg=raw?JSON.parse(raw) as Record<string,unknown>:null;}catch{pkg=null;}
-  const project:InitProject={packageJson:pkg,has:p=>cache.get(p)!=null||listedSet.has(p)||[...listedSet].some(f=>f.startsWith(p+'/')),read:p=>cache.get(p)??null};
-  const stamp=new Date().toISOString().replace(/\D/g,'').slice(0,14);
-  const code:{path:string;text:string}[]=[];for(const f of listed.filter(f=>/\.(m?[jt]sx?|cjs)$/.test(f)).slice(0,3000)){const text=await files.read(at(f));if(text!==null&&text.length<500_000)code.push({path:f,text});}
-  const reads=findProviderKeyReads(code);
-  const {keys}=await discover(undefined,false).catch(()=>({keys:[] as {name:string}[]}));
-  const adopt=[...new Set([...keys.map(k=>k.name),...reads.map(r=>r.name)])].sort();
-  const plan=planInit(project,{timestamp:stamp,adopt});
-  const results:{path:string;status:'written'|'appended'|'exists'|'would_write'}[]=[];
-  for(const f of plan.files){const existing=await read(f.path);
-   if(f.append){if(dryRun){results.push({path:f.path,status:'would_write'});continue;}await files.write(at(f.path),(existing??'')+f.text);results.push({path:f.path,status:'appended'});continue;}
-   if(existing!==null){results.push({path:f.path,status:'exists'});continue;}
-   if(dryRun){results.push({path:f.path,status:'would_write'});continue;}
-   await files.write(at(f.path),f.text);results.push({path:f.path,status:'written'});}
-  let installed:number|null=null;
-  if(plan.install.length&&!dryRun&&!args.includes('--no-install')&&io.run){
-   const [cmd,...sub]=listedSet.has('bun.lock')||listedSet.has('bun.lockb')?['bun','add']:listedSet.has('pnpm-lock.yaml')?['pnpm','add']:listedSet.has('yarn.lock')?['yarn','add']:['npm','install'];
-   installed=await io.run(cmd!,[...sub,...plan.install],{});}
-
-  if(json)io.out(JSON.stringify({stack:plan.stack,store:plan.store,adopt,files:results,install:plan.install,installed,doorbell_url:plan.doorbellUrl,env:plan.env,switch:reads,env_keys:keys.map(k=>k.name),steps:plan.steps,notes:plan.notes,dry_run:dryRun}));
-  else{
-   io.err(`Leak protection setup for ${plan.stack==='unknown'?'this app':plan.stack==='edge-functions'?'edge functions':plan.stack}${dryRun?' (dry run: nothing written)':''}:`);
-   for(const r of results)io.err(`  ${r.status==='exists'?'kept   ':r.status==='would_write'?'would write':r.status==='appended'?'updated':'wrote  '}\t${r.path}${r.status==='exists'?' (already there, left alone)':''}`);
-   if(plan.install.length)io.err(`  ${installed===null?'install':'installed'}\t${plan.install.join(' ')}${installed!==null&&installed!==0?' (failed: install it yourself)':''}`);
-   for(const note of plan.notes)io.err(`  note\t${note}`);
-   if(reads.length){io.err(`\nSwitch these to opi.call(...) (the OPIKey client in the files above), so your code stops reading provider keys:`);for(const r of reads.slice(0,30))io.err(`  ${r.file}:${r.line}\t${r.name}`);if(reads.length>30)io.err(`  …and ${reads.length-30} more (opi init --json lists all)`);}
-   io.err(`\nSet on your server (never in browser code):`);for(const e of plan.env)io.err(`  ${e.name}\t${e.hint}`);
-   io.err(`\nNext:`);plan.steps.forEach((s,i)=>io.err(`  ${i+1}. ${s}`));
-  }
-  if(keys.length&&!dryRun){if(args.includes('--yes'))return Math.max(installed&&installed!==0?1:0,await importEnv(['import','--yes',...(json?['--json']:[])]));
-   if(!json)io.err(`\nFound ${keys.length} API key${keys.length===1?'':'s'} in your .env files. Move them into your Vault: opi import (or opi init --yes).`);}
-  return installed&&installed!==0?1:0;
- }
-
- async function ringback():Promise<number>{
-  const sub=args[1]??'status';const {opi,project}=await client();
-  if(sub==='status'){const r=await opi.ringback();io.out(`Leak protection\t${RINGBACK_LABEL[r.status]??r.status}${project?`\t(${project.name})`:''}`);
-   for(const d of r.doorbells)io.out(`  ${d.status}\t${d.url}${d.last_ring_at?`\tlast ring ${d.last_ring_at}`:''}${typeof d.ring_ms_avg==='number'?` · ${Math.round(d.ring_ms_avg)} ms`:''}${d.last_check_error?`\t${d.last_check_error}`:''}`);
-   if(typeof r.devices==='number')io.out(`Approved computers\t${r.devices}`);
-   if(r.status==='waiting')io.err('Approve the doorbell in OPIKey → your project → OPI Key → Leak protection.');
-   if(r.status==='not_set_up')io.err('Run opi init in your app\'s folder, deploy, then approve the doorbell in OPIKey.');
-   return r.status==='working'?0:1;}
-  if(sub==='test'){const r=await opi.testRingback();for(const s of r.steps){io.out(`${s.ok?'✓':'✗'} ${STEP_LABEL[s.step]??s.step}${s.error?` (${s.error})`:''}`);if(!s.ok&&s.error){const fix=new OpiError(s.error,0).fix;if(fix)io.err(`  Fix: ${fix}`);}}
-   if(!r.steps.length)io.err('No doorbell to test yet. Run opi init, deploy, and make one call from your app.');return r.ok?0:1;}
-  if(sub==='register'){const url=args[2];if(!url||url.startsWith('--'))throw new UsageError('opi ringback register https://your-app.example.com/opikey-doorbell');const r=await opi.registerDoorbell(url);
-   io.out(`${r.doorbell.status}\t${r.doorbell.url}`);if(r.doorbell.status==='pending')io.err('Now approve it in OPIKey → your project → OPI Key → Leak protection.');else if(r.reason)io.err(r.reason);return r.doorbell.status==='failing'?1:0;}
-  throw new UsageError('opi ringback [status|test|register URL]');
  }
 
  async function devices():Promise<number>{
@@ -307,16 +245,6 @@ export async function cli(args:string[],io:CliIO,environment:Record<string,strin
   if(sub==='list'){const list=await opi.devices();for(const d of list)io.out(`${d.id===s?.device_id?'*':' '} ${d.name}\t${d.id}\t${d.country??''}\t${d.last_used_at?`last used ${d.last_used_at}`:'not used yet'}${d.projects?.length?`\t${d.projects.map(p=>p.name).join(', ')}`:''}`);if(!list.length)io.err('No approved computers.');return 0;}
   if(sub==='remove'){const id=args[2];if(!id||!UUID.test(id))throw new UsageError('opi devices remove <device id> (see opi devices)');await opi.removeDevice(id);io.out('Removed.');if(id===s?.device_id){await io.clear();io.err('That was this computer: it is signed out.');}return 0;}
   throw new UsageError('opi devices [list|remove ID]');
- }
-
- async function dev():Promise<number>{
-  if(!io.run)throw new UsageError('opi dev is not available in this environment.');
-  const rest=args.slice(1);const cmdArgs=rest[0]==='--'?rest.slice(1):rest.filter((a,i)=>!(a==='--project'||rest[i-1]==='--project'));
-  if(!cmdArgs.length)throw new UsageError('opi dev -- <command>, e.g. opi dev -- npm run dev');
-  const s=await session();if(!s)throw new UsageError('opi dev uses this computer\'s approval. Run opi login first.');
-  const p=chooseProject(s);
-  io.err(`Running as an approved computer for ${p.name}: calls from this app skip the doorbell.`);
-  return io.run(cmdArgs[0]!,cmdArgs.slice(1),{OPI_DEVICE:s.device_token,OPI_PROJECT:p.id,...(environment['OPI_BASE_URL']?{OPI_BASE_URL:environment['OPI_BASE_URL']}:{})});
  }
 
  async function mcp():Promise<number>{
@@ -352,21 +280,18 @@ export async function cli(args:string[],io:CliIO,environment:Record<string,strin
  try{
   if(command==='login')return await login();
   if(command==='logout')return await logout();
-  if(command==='project'||command==='projects')return await project();
+  if(command==='key'||command==='project'||command==='projects')return await project();
   if(command==='import')return await importEnv(args);
-  if(command==='init')return await init();
-  if(command==='ringback')return await ringback();
   if(command==='devices')return await devices();
-  if(command==='dev')return await dev();
   if(command==='mcp')return await mcp();
   if(command==='skill')return await skill();
   if(command==='prompt'){const r=await checkResponse(await send(base+'/get-started.md',{redirect:'manual'}));io.out(await r.text());return 0;}
 
   if(command==='whoami'){const {opi,source}=await client();const k=await opi.whoami();
    io.out(`${k.project?.name??k.name}\t${k.prefix}…`);io.out(`from\t${source}`);io.out(`APIs\t${k.access==='all'?'all APIs in your Vault':k.apis.join(', ')||'none yet'}`);
-   if(k.ringback)io.out(`Leak protection\t${RINGBACK_LABEL[k.ringback]??k.ringback}`);io.out(`AI writes\t${k.ai_writes}`);io.out(`expires\t${k.expires_at??'never'}`);return 0;}
+   io.out(`AI writes\t${k.ai_writes}`);io.out(`expires\t${k.expires_at??'never'}`);return 0;}
 
-  if(command==='apis'||command==='vault'){const {opi}=await client();const list=await opi.listSecrets();if(!list.length)io.err('This project can\'t use any APIs yet. Add APIs to your Vault, or choose them on the project\'s page.');for(const s of list)io.out(`${s.name}\t${s.service}\t${s.environment}${s.gateway_ready?'':'\t(no base URL yet: add one in the Vault to call it through the gateway)'}`);return 0;}
+  if(command==='apis'||command==='vault'){const {opi}=await client();const list=await opi.listSecrets();if(!list.length)io.err('This OPI key can\'t use any APIs yet. Add APIs to your Vault, or choose them on the OPI key\'s page.');for(const s of list)io.out(`${s.name}\t${s.service}\t${s.environment}${s.gateway_ready?'':'\t(no base URL yet: add one in the Vault to call it through the gateway)'}`);return 0;}
 
   if(command==='ai'){const end=args.findIndex((a,i)=>i>0&&a.startsWith('--'));const input=args.slice(1,end<0?undefined:end).join(' ').trim();if(!input)throw new UsageError('opi ai "PLAIN-LANGUAGE REQUEST"');return await ai(input,args.slice(1));}
 

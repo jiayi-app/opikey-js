@@ -44,7 +44,7 @@ const BY_NAME:[RegExp,string][]=[
 ];
 /** Variables the OPIKey setup itself needs on the server (they stay in env). */
 const SETUP_VARS=/^(SUPABASE_URL|SUPABASE_SERVICE_ROLE_KEY|SUPABASE_ANON_KEY|DATABASE_URL|OPI_|OPIKEY)/;
-/** A variable name that probably holds a provider API key your code should stop reading (for `opi init`'s list of calls to switch). */
+/** A variable name that probably holds a provider API key your code should stop reading (for the list of calls to switch). */
 export function looksLikeProviderSecret(name:string){const upper=name.toUpperCase();return SECRET_NAME.test(upper)&&!PUBLIC_PREFIX.test(upper)&&!SETUP_VARS.test(upper)&&!NOT_SECRET.has(upper);}
 /** Service from the value's format alone, e.g. sk_live_ → stripe. Only real secret formats are listed, so a match means the value is a secret. */
 export function serviceByValue(value:string):string|undefined{for(const [re,s]of BY_VALUE)if(re.test(value))return s;return undefined;}

@@ -1,12 +1,12 @@
 import {afterEach,describe,expect,it,vi} from 'vitest';
-import {OpiKey,Opi,OpiError,OpiKeyError,OpiInsufficientCreditsError,InsufficientCreditsError,OpiBudgetExhaustedError,OpiSecurityBlockedError,OpiApprovalRequiredError,OpiConfirmationError,OpiFeaturePausedError,OpiAiUnavailableError,OpiForbiddenError,OpiAuthError,memoryStore,type AiResult} from '../src/index';
+import {OpiKey,Opi,OpiError,OpiKeyError,OpiInsufficientCreditsError,InsufficientCreditsError,OpiBudgetExhaustedError,OpiSecurityBlockedError,OpiApprovalRequiredError,OpiConfirmationError,OpiFeaturePausedError,OpiAiUnavailableError,OpiForbiddenError,OpiAuthError,type AiResult} from '../src/index';
 afterEach(()=>{vi.unstubAllGlobals();vi.unstubAllEnvs();});
 const ID='10000000-0000-4000-8000-000000000001';
 type Call={url:string;init:RequestInit};
 function server(handler:(url:string,init:RequestInit)=>Response|Promise<Response>){const calls:Call[]=[];vi.stubGlobal('fetch',async(url:string,init:RequestInit)=>{calls.push({url,init});return handler(url,init);});return calls;}
 const body=(c:Call|undefined)=>JSON.parse(String(c?.init.body));
 const header=(c:Call|undefined,name:string)=>new Headers(c?.init.headers).get(name);
-const opi=()=>new OpiKey({key:'synthetic',store:memoryStore()});
+const opi=()=>new OpiKey({key:'synthetic'});
 const usage={api_calls:1,model:'google/gemini-3.1-flash-lite',input_tokens:1520,output_tokens:310,model_cost_usd:0.00084,total_usd:0.0034};
 const check={verdict:'allowed',reason:'passed',safety:'checked'};
 const done:AiResult={result:'Sent.',calls:[{api:'resend',method:'POST',path:'/emails',status:200}],status:'done',usage,check};
@@ -21,14 +21,14 @@ describe('client',()=>{
 });
 
 describe('AI mode',()=>{
- it('sends the input and model with a one-time code, and returns result, calls, usage and check',async()=>{const calls=server(()=>Response.json(done));const r=await opi().ai('send Sam a receipt for order 1042 with Resend',{model:'fast'});
+ it('sends the input and model, and returns result, calls, usage and check',async()=>{const calls=server(()=>Response.json(done));const r=await opi().ai('send Sam a receipt for order 1042 with Resend',{model:'fast'});
   expect(calls[0]?.url).toBe('https://opikey.ai/api/public/v1/ai');expect(calls[0]?.init.method).toBe('POST');expect(body(calls[0])).toEqual({input:'send Sam a receipt for order 1042 with Resend',model:'fast'});
-  expect(header(calls[0],'opi-code')).toMatch(/^opc_[A-Za-z0-9_-]{43}$/);expect(r.status).toBe('done');expect(r.check.safety).toBe('checked');});
- it('returns a preview for risky writes, then runs it with confirm_id and a new code',async()=>{const preview={...done,status:'needs_confirmation',calls:[],confirm_id:ID,planned_calls:[{api:'stripe',method:'DELETE',path:'/v1/customers/cus_1'}],reason:'Deletes a customer'};
+  expect(header(calls[0],'opi-code')).toBeNull();expect(r.status).toBe('done');expect(r.check.safety).toBe('checked');});
+ it('returns a preview for risky writes, then runs it with confirm_id',async()=>{const preview={...done,status:'needs_confirmation',calls:[],confirm_id:ID,planned_calls:[{api:'stripe',method:'DELETE',path:'/v1/customers/cus_1'}],reason:'Deletes a customer'};
   const calls=server((_,init)=>Response.json(JSON.parse(String(init.body)).confirm_id?done:preview));const o=opi();
   const first=await o.ai('delete customer cus_1');expect(first.status).toBe('needs_confirmation');
   const second=await o.ai('delete customer cus_1',{confirmId:first.confirm_id!});expect(second.status).toBe('done');expect(body(calls[1])).toEqual({input:'delete customer cus_1',confirm_id:ID});
-  expect(header(calls[0],'opi-code')).not.toBe(header(calls[1],'opi-code'));});
+  expect(header(calls[1],'authorization')).toBe('Bearer synthetic');});
  it('passes through multi-round results: rounds, partial runs and owner approvals',async()=>{server(()=>Response.json({...done,rounds:3,status:'needs_approval',calls:[],reason:'owner_approval_required',request_id:ID}));const r=await opi().ai('refund the duplicate charge');
   expect(r.status).toBe('needs_approval');expect(r.request_id).toBe(ID);expect(r.rounds).toBe(3);});
  it('validates input, model and confirm_id before any request',async()=>{const calls=server(()=>Response.json(done));
@@ -38,12 +38,12 @@ describe('AI mode',()=>{
 });
 
 describe('exact calls',()=>{
- it('builds the gateway path, query and JSON body, and parses check, usage, cost and Ring-back from headers',async()=>{const calls=server(()=>Response.json({id:'em_1'},{headers:{'x-opi-check':JSON.stringify(check),'x-opi-usage':JSON.stringify(usage),'x-opi-cost-usd':'0.001','x-opi-ringback':'confirmed'}}));
+ it('builds the gateway path, query and JSON body, and parses check, usage and cost from headers',async()=>{const calls=server(()=>Response.json({id:'em_1'},{headers:{'x-opi-check':JSON.stringify(check),'x-opi-usage':JSON.stringify(usage),'x-opi-cost-usd':'0.001'}}));
   const r=await opi().call({api:'resend',method:'POST',path:'/emails',query:{dry:true,skip:undefined},body:{to:'sam@example.com'}});
   expect(calls[0]?.url).toBe('https://opikey.ai/api/public/gateway/resend/emails?dry=true');expect(calls[0]?.init.method).toBe('POST');expect(body(calls[0])).toEqual({to:'sam@example.com'});expect(header(calls[0],'content-type')).toBe('application/json');
-  expect(r.ok).toBe(true);expect(r.check?.verdict).toBe('allowed');expect(r.costUsd).toBe(0.001);expect(r.ringback).toBe('confirmed');expect(await r.response.json()).toEqual({id:'em_1'});});
+  expect(r.ok).toBe(true);expect(r.check?.verdict).toBe('allowed');expect(r.costUsd).toBe(0.001);expect(await r.response.json()).toEqual({id:'em_1'});});
  it('also takes call(api, method, path, body)',async()=>{const calls=server(()=>Response.json({}));await opi().call('stripe','POST','/v1/refunds',{charge:'ch_1'});expect(calls[0]?.url).toBe('https://opikey.ai/api/public/gateway/stripe/v1/refunds');expect(body(calls[0])).toEqual({charge:'ch_1'});});
- it('never sends a body on GET and ignores malformed headers',async()=>{const calls=server(()=>new Response('ok',{headers:{'x-opi-check':'not json','x-opi-cost-usd':'lots'}}));const r=await opi().call({api:'openai',path:'/v1/models',body:{ignored:true}});expect(calls[0]?.init.body).toBeUndefined();expect(r.check).toBeNull();expect(r.costUsd).toBeNull();expect(r.ringback).toBeNull();});
+ it('never sends a body on GET and ignores malformed headers',async()=>{const calls=server(()=>new Response('ok',{headers:{'x-opi-check':'not json','x-opi-cost-usd':'lots'}}));const r=await opi().call({api:'openai',path:'/v1/models',body:{ignored:true}});expect(calls[0]?.init.body).toBeUndefined();expect(r.check).toBeNull();expect(r.costUsd).toBeNull();});
  it('returns the provider\'s own error responses instead of throwing',async()=>{server(()=>Response.json({error:{code:'resource_missing',message:'No such customer'}},{status:404}));const r=await opi().call({api:'stripe',path:'/v1/customers/cus_x'});expect(r.ok).toBe(false);expect(r.status).toBe(404);});
  it('throws OPIKey errors: balance, limits and blocks',async()=>{server(()=>Response.json({error:{code:'insufficient_credits',needed:13,available:2}},{status:402}));const e=await opi().call({api:'a',path:'/x'}).catch(x=>x);expect(e).toBeInstanceOf(OpiInsufficientCreditsError);expect(e.details).toEqual({needed:13,available:2});
   server(()=>Response.json({error:{code:'call_limit_reached'}},{status:429}));await expect(opi().call({api:'a',path:'/x'})).rejects.toBeInstanceOf(OpiBudgetExhaustedError);
@@ -53,14 +53,14 @@ describe('exact calls',()=>{
 });
 
 describe('batch',()=>{
- it('sends up to 20 calls with one code',async()=>{const calls=server(()=>Response.json({status:'done',calls:[]}));await opi().batch([{api:'openai',path:'/v1/models'},{api:'stripe',method:'GET',path:'/v1/balance'}]);
-  expect(calls).toHaveLength(1);expect(calls[0]?.url).toBe('https://opikey.ai/api/public/v1/call');expect(body(calls[0])).toEqual({calls:[{api:'openai',method:'GET',path:'/v1/models'},{api:'stripe',method:'GET',path:'/v1/balance'}]});expect(header(calls[0],'opi-code')).toMatch(/^opc_/);});
+ it('sends up to 20 calls in one request',async()=>{const calls=server(()=>Response.json({status:'done',calls:[]}));await opi().batch([{api:'openai',path:'/v1/models'},{api:'stripe',method:'GET',path:'/v1/balance'}]);
+  expect(calls).toHaveLength(1);expect(calls[0]?.url).toBe('https://opikey.ai/api/public/v1/call');expect(body(calls[0])).toEqual({calls:[{api:'openai',method:'GET',path:'/v1/models'},{api:'stripe',method:'GET',path:'/v1/balance'}]});expect(header(calls[0],'opi-code')).toBeNull();});
  it('validates the batch before sending',async()=>{const calls=server(()=>Response.json({}));await expect(opi().batch([])).rejects.toMatchObject({code:'invalid_request'});await expect(opi().batch(Array.from({length:21},()=>({api:'a',path:'/x'})))).rejects.toMatchObject({code:'invalid_request'});expect(calls).toHaveLength(0);});
 });
 
 describe('usage and this key',()=>{
  it('reads this month\'s usage in dollars, split into API calls and AI mode',async()=>{const u={usd_left:8.45,usd_included:15,usd_used:6.55,extra_usd_left:0,resets_at:'2026-12-01T00:00:00Z',breakdown_usd:{api_calls:5.2,ai_mode:1.35}};const calls=server(()=>Response.json(u));expect(await opi().usage()).toEqual(u);expect(calls[0]?.url).toBe('https://opikey.ai/api/public/usage');expect(header(calls[0],'opi-code')).toBeNull();});
- it('whoami reads the key\'s settings, Ring-back status and project',async()=>{const info={id:ID,name:'Shop',prefix:'opk_live_ab12',access:'all',apis:['openai'],ai_writes:'auto',expires_at:null,ringback:'working',project:{id:ID,name:'Shop'}};const calls=server(()=>Response.json(info));expect(await opi().whoami()).toEqual(info);expect(calls[0]?.url).toBe('https://opikey.ai/api/public/v1/key');});
+ it('whoami reads the key\'s settings and project',async()=>{const info={id:ID,name:'Shop',prefix:'opk_live_ab12',access:'all',apis:['openai'],ai_writes:'auto',expires_at:null,project:{id:ID,name:'Shop'}};const calls=server(()=>Response.json(info));expect(await opi().whoami()).toEqual(info);expect(calls[0]?.url).toBe('https://opikey.ai/api/public/v1/key');});
  it('revokeThisKey revokes the calling key only',async()=>{const calls=server(()=>Response.json({revoked:true}));await opi().revokeThisKey();expect(calls[0]?.url).toBe('https://opikey.ai/api/public/v1/key/revoke');expect(calls[0]?.init.method).toBe('POST');expect(header(calls[0],'authorization')).toBe('Bearer synthetic');});
 });
 

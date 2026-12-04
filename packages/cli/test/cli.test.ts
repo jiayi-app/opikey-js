@@ -37,22 +37,22 @@ describe('opi logout',()=>{
 });
 
 describe('which identity is used',()=>{
- it('uses this computer\'s approval first (no doorbell needed), and reports project and Ring-back',async()=>{const {io,out}=fixture(session());
-  const calls=server(()=>Response.json({id:P1,name:'Shop',prefix:'opk_live_aaaa',access:'selected',apis:['openai'],ai_writes:'preview',expires_at:null,ringback:'working',project:{id:P1,name:'Shop'}}));
+ it('uses this computer\'s approval first and reports the OPI key',async()=>{const {io,out}=fixture(session());
+  const calls=server(()=>Response.json({id:P1,name:'Shop',prefix:'opk_live_aaaa',access:'selected',apis:['openai'],ai_writes:'preview',expires_at:null,project:{id:P1,name:'Shop'}}));
   expect(await cli(['whoami'],io,{OPI_KEY:'opk_live_env'})).toBe(0);expect(header(calls[0],'opi-device')).toBe(DEVICE);expect(header(calls[0],'opi-project')).toBe(P1);expect(header(calls[0],'authorization')).toBeNull();
-  expect(out).toEqual(['Shop\topk_live_aaaa…','from\tthis computer (CLI on MacBook)','APIs\topenai','Leak protection\tworking','AI writes\tpreview','expires\tnever']);});
+  expect(out).toEqual(['Shop\topk_live_aaaa…','from\tthis computer (CLI on MacBook)','APIs\topenai','AI writes\tpreview','expires\tnever']);});
  it('falls back to OPI_KEY when this computer isn\'t approved',async()=>{const {io}=fixture();const calls=server(()=>Response.json({secrets:[]}));await cli(['apis'],io,{OPI_KEY:'opk_live_env'});expect(header(calls[0],'authorization')).toBe('Bearer opk_live_env');});
  it('ignores a key saved by an older CLI and says how to fix it',async()=>{const {io,err}=fixture('opk_live_'+'b'.repeat(64));const calls=server(()=>Response.json({}));expect(await cli(['usage'],io,{})).toBe(64);expect(calls).toHaveLength(0);expect(err.join('\n')).toContain('older version of the CLI');});
- it('--project and OPI_PROJECT pick among approved projects; unknown ones are refused',async()=>{const {io,err}=fixture(session({projects:[{id:P1,name:'Shop'},{id:P2,name:'Blog'}]}));const calls=server(()=>Response.json({secrets:[]}));
-  expect(await cli(['apis','--project','Blog'],io,{})).toBe(0);expect(header(calls[0],'opi-project')).toBe(P2);
+ it('--key (or --project) and OPI_PROJECT pick among approved OPI keys; unknown ones are refused',async()=>{const {io,err}=fixture(session({projects:[{id:P1,name:'Shop'},{id:P2,name:'Blog'}]}));const calls=server(()=>Response.json({secrets:[]}));
+  expect(await cli(['apis','--key','Blog'],io,{})).toBe(0);expect(header(calls[0],'opi-project')).toBe(P2);
   expect(await cli(['apis'],io,{OPI_PROJECT:P1})).toBe(0);expect(header(calls[1],'opi-project')).toBe(P1);
-  expect(await cli(['apis'],io,{})).toBe(64);expect(err.join()).toContain('Choose a project');expect(await cli(['apis','--project','Nope'],io,{})).toBe(64);});
+  expect(await cli(['apis'],io,{})).toBe(64);expect(err.join()).toContain('Choose an OPI key');expect(await cli(['apis','--project','Nope'],io,{})).toBe(64);});
  it('opi project lists projects and saves the default',async()=>{const {io,out,stored}=fixture(session({projects:[{id:P1,name:'Shop'},{id:P2,name:'Blog'}],project:P1}));
   expect(await cli(['project'],io,{})).toBe(0);expect(out).toEqual([`* Shop\t${P1}`,`  Blog\t${P2}`]);expect(await cli(['project','blog'],io,{})).toBe(0);expect(parseSession(stored())).toMatchObject({project:P2});});
 });
 
 describe('removed commands',()=>{
- it('opi run points to opi dev and calls nothing',async()=>{const {io,err}=fixture(session());const calls=server(()=>Response.json({}));expect(await cli(['run','--','node','app.js'],io,{})).toBe(64);expect(calls).toHaveLength(0);expect(err.join()).toContain('opi dev');});
+ it('removed commands (run, init, ringback, dev) explain themselves and call nothing',async()=>{const {io,err}=fixture(session());const calls=server(()=>Response.json({}));for(const c of ['run','init','ringback','dev'])expect(await cli([c],io,{})).toBe(64);expect(calls).toHaveLength(0);expect(err.join()).toContain('OPI_KEY');expect(err.join()).toContain('Leak protection was removed');});
  it('opi credits points to opi usage',async()=>{const {io,err}=fixture();expect(await cli(['credits'],io,{})).toBe(64);expect(err.join()).toContain('opi usage');});
 });
 

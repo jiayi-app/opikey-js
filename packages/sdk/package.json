@@ -1,17 +1,14 @@
 {
   "name": "@opikey/sdk",
   "version": "0.6.0",
-  "description": "OPIKey SDK: one key for every key. Call any API in your Vault with Ring-back, so a stolen key does nothing. Includes the doorbell for your app.",
+  "description": "OPIKey SDK: one key for every key. Call any API in your Vault with one OPI Key, with exact calls or in plain language (AI mode). The real API keys never reach your code.",
   "keywords": [
     "opikey",
     "api-keys",
-    "ring-back",
-    "two-factor",
     "api-gateway",
     "ai-agents",
     "secrets",
-    "vault",
-    "doorbell"
+    "vault"
   ],
   "license": "MIT",
   "homepage": "https://opikey.ai/docs",
@@ -45,18 +42,9 @@
   },
   "devDependencies": {
     "typescript": "^5.8.3",
-    "vitest": "^4.1.10",
-    "postgres": "^3.4.7"
+    "vitest": "^4.1.10"
   },
   "publishConfig": {
     "access": "public"
-  },
-  "peerDependencies": {
-    "postgres": "^3.4.0"
-  },
-  "peerDependenciesMeta": {
-    "postgres": {
-      "optional": true
-    }
   }
 }
