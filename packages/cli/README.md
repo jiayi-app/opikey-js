@@ -22,7 +22,7 @@ Every call to OPIKey carries a fresh one-time code that your app writes to its o
 - `opi logout` removes this computer's approval. `opi devices` lists approved computers; `opi devices remove ID` removes one.
 - `opi whoami` shows the project, where the identity comes from, its APIs and its Leak protection status.
 
-If this computer isn't approved, the CLI falls back to `OPI_KEY` (the older `OPIKEY_KEY` and `OPIKEY` also work). Under Leak protection an OPI Key alone can read settings and usage but can't make calls, because the CLI has no doorbell. Keys are never read from an argument.
+If this computer isn't approved, the CLI falls back to `OPI_KEY` (the older `OPIKEY_KEY` and `OPIKEY` also work). If the project has Leak protection turned on, an OPI Key alone can read settings and usage but can't make calls (the CLI has no code list), so use `opi login` on your own computer.
 
 ## Add Leak protection to your app: `opi init`
 

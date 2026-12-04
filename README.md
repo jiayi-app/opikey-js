@@ -2,7 +2,7 @@
 
 Official JavaScript/TypeScript tools for [OPIKey](https://opikey.ai): one OPIKey for every key. Put every API key in one Vault, then call any API with one OPI Key: directly, or in plain language with AI mode.
 
-**Leak protection** makes the OPI Key two-factor. Every call carries a fresh one-time code that your app writes to its own code list; before answering, OPIKey rings your app's doorbell to confirm it. A stolen key does nothing, and OPIKey pauses it and emails you.
+**Leak protection** (optional, turned on per app) makes the OPI Key two-factor. Every call carries a fresh one-time code that your app writes to its own code list; before answering, OPIKey rings your app's doorbell to confirm it. A stolen key does nothing, and OPIKey pauses it and emails you.
 
 | Package | What it does |
 |---|---|

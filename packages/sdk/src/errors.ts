@@ -6,7 +6,7 @@ const DOCS='https://opikey.ai/docs/ringback-reference';
 const FIXES:Record<string,{fix:string;docs?:string}>={
  ringback_not_set_up:{fix:'Set up Leak protection: add the doorbell to your app (opi init, or the setup prompt in OPIKey), publish, set OPIKEY_DOORBELL_URL, then approve the doorbell in OPIKey → your project → OPI Key → Leak protection.',docs:`${DOCS}#ringback_not_set_up`},
  ringback_waiting:{fix:'Approve the doorbell in OPIKey → your project → OPI Key → Leak protection.',docs:`${DOCS}#ringback_waiting`},
- code_missing:{fix:'Use @opikey/sdk 0.6 or later with a code store, or run on an approved computer (opi login).',docs:`${DOCS}#code_missing`},
+ code_missing:{fix:'Leak protection is on for this app, so every call needs a one-time code. Set up the OPIKey SDK with the setup prompt in OPIKey (it finds your database by itself), turn Leak protection off for the app, or run on an approved computer (opi login).',docs:`${DOCS}#code_missing`},
  code_invalid:{fix:'Let the SDK make codes. Codes look like opc_ followed by 43 characters.',docs:`${DOCS}#code_invalid`},
  code_expired:{fix:'More than 60 seconds passed between making the code and calling. Retry the call.',docs:`${DOCS}#code_expired`},
  code_reused:{fix:'Every call needs a new code. Retry the call; the SDK makes a new code each time.',docs:`${DOCS}#code_reused`},

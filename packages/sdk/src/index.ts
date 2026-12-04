@@ -162,7 +162,8 @@ export class OpiKey{
   if(this.#device){h.set('opi-device',this.#device);if(this.#project)h.set('opi-project',this.#project);}else h.set('authorization',`Bearer ${this.#key}`);return h;}
  /** Sends a request. Calls that need Leak protection get a fresh code; retries always use a new code and only happen when OPIKey says nothing was sent. */
  async #send(path:string,init:RequestInit={},options:SendOptions={}):Promise<Response>{
-  let ring=!!options.ring&&!this.#device;
+  // Leak protection is optional per project: without a code list the call goes with the OPI Key alone, and OPIKey says if a code is needed.
+  let ring=!!options.ring&&!this.#device&&!!(this.#store||this.#codes);
   for(let attempt=0;;attempt++){
    const headers=this.#headers(init);if(ring)headers.set('opi-code',await this.#code());
    let response:Response;
