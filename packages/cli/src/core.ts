@@ -256,7 +256,11 @@ export async function cli(args:string[],io:CliIO,environment:Record<string,strin
   let pkg:Record<string,unknown>|null=null;try{const raw=await read('package.json');pkg=raw?JSON.parse(raw) as Record<string,unknown>:null;}catch{pkg=null;}
   const project:InitProject={packageJson:pkg,has:p=>cache.get(p)!=null||listedSet.has(p)||[...listedSet].some(f=>f.startsWith(p+'/')),read:p=>cache.get(p)??null};
   const stamp=new Date().toISOString().replace(/\D/g,'').slice(0,14);
-  const plan=planInit(project,{timestamp:stamp});
+  const code:{path:string;text:string}[]=[];for(const f of listed.filter(f=>/\.(m?[jt]sx?|cjs)$/.test(f)).slice(0,3000)){const text=await files.read(at(f));if(text!==null&&text.length<500_000)code.push({path:f,text});}
+  const reads=findProviderKeyReads(code);
+  const {keys}=await discover(undefined,false).catch(()=>({keys:[] as {name:string}[]}));
+  const adopt=[...new Set([...keys.map(k=>k.name),...reads.map(r=>r.name)])].sort();
+  const plan=planInit(project,{timestamp:stamp,adopt});
   const results:{path:string;status:'written'|'appended'|'exists'|'would_write'}[]=[];
   for(const f of plan.files){const existing=await read(f.path);
    if(f.append){if(dryRun){results.push({path:f.path,status:'would_write'});continue;}await files.write(at(f.path),(existing??'')+f.text);results.push({path:f.path,status:'appended'});continue;}
@@ -267,10 +271,8 @@ export async function cli(args:string[],io:CliIO,environment:Record<string,strin
   if(plan.install.length&&!dryRun&&!args.includes('--no-install')&&io.run){
    const [cmd,...sub]=listedSet.has('bun.lock')||listedSet.has('bun.lockb')?['bun','add']:listedSet.has('pnpm-lock.yaml')?['pnpm','add']:listedSet.has('yarn.lock')?['yarn','add']:['npm','install'];
    installed=await io.run(cmd!,[...sub,...plan.install],{});}
-  const code:{path:string;text:string}[]=[];for(const f of listed.filter(f=>/\.(m?[jt]sx?|cjs)$/.test(f)).slice(0,3000)){const text=await files.read(at(f));if(text!==null&&text.length<500_000)code.push({path:f,text});}
-  const reads=findProviderKeyReads(code);
-  const {keys}=await discover(undefined,false).catch(()=>({keys:[] as {name:string}[]}));
-  if(json)io.out(JSON.stringify({stack:plan.stack,store:plan.store,files:results,install:plan.install,installed,doorbell_url:plan.doorbellUrl,env:plan.env,switch:reads,env_keys:keys.map(k=>k.name),steps:plan.steps,notes:plan.notes,dry_run:dryRun}));
+
+  if(json)io.out(JSON.stringify({stack:plan.stack,store:plan.store,adopt,files:results,install:plan.install,installed,doorbell_url:plan.doorbellUrl,env:plan.env,switch:reads,env_keys:keys.map(k=>k.name),steps:plan.steps,notes:plan.notes,dry_run:dryRun}));
   else{
    io.err(`Leak protection setup for ${plan.stack==='unknown'?'this app':plan.stack==='edge-functions'?'edge functions':plan.stack}${dryRun?' (dry run: nothing written)':''}:`);
    for(const r of results)io.err(`  ${r.status==='exists'?'kept   ':r.status==='would_write'?'would write':r.status==='appended'?'updated':'wrote  '}\t${r.path}${r.status==='exists'?' (already there, left alone)':''}`);

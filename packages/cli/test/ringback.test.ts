@@ -30,9 +30,11 @@ describe('opi init planning',()=>{
  it('Next.js: route handler + client helper with a correct relative import, and installs the SDK and the database driver',()=>{
   const plan=planInit(project({'package.json':'{"dependencies":{"next":"15"}}','tsconfig.json':'{}','src/app/layout.tsx':''}),{timestamp:'t'});
   const route=plan.files.find(f=>f.path==='src/app/api/opikey-doorbell/route.ts');expect(route?.text).toContain('import { store } from "../../../lib/opikey";');expect(route?.text).toContain('export const POST = createDoorbell({ store });');
-  expect(plan.files.find(f=>f.path==='src/lib/opikey.ts')?.text).toContain('postgresStore({ sql })');expect(plan.files.find(f=>f.path==='src/lib/opikey.ts')?.text).toContain('process.env.OPIKEY_DATABASE_URL!');expect(plan.install).toEqual(['@opikey/sdk@^0.6.0','postgres']);});
+  expect(plan.files.find(f=>f.path==='src/lib/opikey.ts')?.text).toContain('postgresStore({ sql })');expect(plan.files.find(f=>f.path==='src/lib/opikey.ts')?.text).toContain('postgres(databaseUrl()');expect(plan.install).toEqual(['@opikey/sdk@^0.6.0','postgres']);});
  it('Next.js in plain JavaScript gets the same Postgres code list',()=>{const plan=planInit(project({'package.json':'{"dependencies":{"next":"15"}}'}),{timestamp:'t'});
   expect(plan.store).toBe('postgres');expect(plan.install).toEqual(['@opikey/sdk@^0.6.0','postgres']);expect(plan.files.find(f=>f.path==='lib/opikey.js')?.text).toContain('postgresStore');expect(plan.files.find(f=>f.path==='lib/opikey.js')?.text).not.toContain('!,');});
+ it('lists the app\'s old provider keys in adopt so the app moves them into the Vault',()=>{const plan=planInit(project({'package.json':'{"dependencies":{"next":"15"}}'}),{timestamp:'t',adopt:['RESEND_API_KEY','STRIPE_SECRET_KEY']});
+  expect(plan.files.find(f=>f.path==='lib/opikey.js')?.text).toContain('new OpiKey({ store, adopt: ["RESEND_API_KEY", "STRIPE_SECRET_KEY"] })');});
  it('Express: helper exports a raw-body doorbell and the mount line is in the steps',()=>{const plan=planInit(project({'package.json':'{"dependencies":{"express":"5","pg":"8"}}'}),{timestamp:'t'});
   expect(plan.files[0]?.text).toContain('doorbellExpress(createDoorbell({ store }))');expect(plan.steps[0]).toContain('express.raw');});
  it('finds code that reads provider keys from env, but not OPIKey or database settings',()=>{

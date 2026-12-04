@@ -32,31 +32,35 @@ import { createDoorbell, postgresStore } from "npm:@opikey/sdk@0.6";
 const sql = postgres(Deno.env.get("${DB_ENV}")!, { prepare: false });
 Deno.serve(createDoorbell({ store: postgresStore({ sql }) }));
 `;
-export const EDGE_HELPER=`// OPIKey client for your edge functions. Use it for every API call, e.g. await opi.call("stripe", "GET", "/v1/balance").
+const adoptLine=(adopt:string[])=>adopt.length?`, adopt: [${adopt.map(a=>JSON.stringify(a)).join(', ')}]`:'';
+/** The edge-functions client. `adopt` lists provider keys the app used before: the app moves them into your Vault on its next start. */
+export function edgeHelper(adopt:string[]=[]){return `// OPIKey client for your edge functions. Use it for every API call, e.g. await opi.call("stripe", "GET", "/v1/balance").
 import postgres from "npm:postgres@3";
-import { OpiKey, postgresStore } from "npm:@opikey/sdk@0.6";
-const sql = postgres(Deno.env.get("${DB_ENV}")!, { prepare: false });
-export const opi = new OpiKey({ store: postgresStore({ sql }) });
-`;
-function nodeHelper(ts:boolean){
+import { OpiKey, postgresStore, databaseUrl } from "npm:@opikey/sdk@0.6";
+const sql = postgres(databaseUrl(), { prepare: false });
+export const opi = new OpiKey({ store: postgresStore({ sql })${adoptLine(adopt)} });
+`;}
+export const EDGE_HELPER=edgeHelper();
+function nodeHelper(ts:boolean,adopt:string[]=[]){
  return `// OPIKey client. Server-side only. Use it for every API call, e.g. await opi.call("stripe", "GET", "/v1/balance").
 import postgres from "postgres";
-import { OpiKey, postgresStore } from "@opikey/sdk";
-const sql = postgres(process.env.${DB_ENV}${ts?'!':''}, { prepare: false });
+import { OpiKey, postgresStore, databaseUrl } from "@opikey/sdk";
+const sql = postgres(databaseUrl(), { prepare: false });
 export const store = postgresStore({ sql });
-export const opi = new OpiKey({ store });
+export const opi = new OpiKey({ store${adoptLine(adopt)} });
 `;
 }
 const DB_HINT='your Postgres connection string (the database that holds the opikey_codes table)';
 const rel=(from:string,to:string)=>{const a=from.split('/').slice(0,-1);const b=to.split('/');let i=0;while(i<a.length&&a[i]===b[i])i++;const up=a.slice(i).map(()=>'..');const out=[...up,...b.slice(i)].join('/');return out.startsWith('.')?out:'./'+out;};
 
 /** Everything `opi init` will add for this app. Existing files are never overwritten (core.ts checks). */
-export function planInit(p:Project,options:{timestamp:string}):InitPlan{
+export function planInit(p:Project,options:{timestamp:string;adopt?:string[]}):InitPlan{
+ const adopt=options.adopt??[];
  const stack=detectStack(p);const store:Store='postgres';const files:PlannedFile[]=[];const install:string[]=[];const env:{name:string;hint:string}[]=[];const steps:string[]=[];const notes:string[]=[];let doorbellUrl='';
  const ts=p.has('tsconfig.json');const ext=ts?'ts':'js';const d=deps(p.packageJson);
  const key={name:'OPI_KEY',hint:'your project\'s OPI Key (OPIKey → Integrations can install it)'};const db={name:DB_ENV,hint:DB_HINT};
  if(stack==='edge-functions'){
-  files.push({path:`supabase/functions/${DOORBELL_ROUTE}/index.ts`,text:EDGE_DOORBELL},{path:'supabase/functions/_shared/opikey.ts',text:EDGE_HELPER},{path:`supabase/migrations/${options.timestamp}_opikey_codes.sql`,text:OPIKEY_CODES_SQL});
+  files.push({path:`supabase/functions/${DOORBELL_ROUTE}/index.ts`,text:EDGE_DOORBELL},{path:'supabase/functions/_shared/opikey.ts',text:edgeHelper(adopt)},{path:`supabase/migrations/${options.timestamp}_opikey_codes.sql`,text:OPIKEY_CODES_SQL});
   const config=p.read('supabase/config.toml')??'';
   if(!config.includes(`[functions.${DOORBELL_ROUTE}]`))files.push({path:'supabase/config.toml',text:`\n[functions.${DOORBELL_ROUTE}]\n# OPIKey signs every ring; the doorbell must not require a login.\nverify_jwt = false\n`,append:true});
   const ref=edgeProjectRef(config);doorbellUrl=`https://${ref??'<project-ref>'}.supabase.co/functions/v1/${DOORBELL_ROUTE}`;
@@ -65,12 +69,12 @@ export function planInit(p:Project,options:{timestamp:string}):InitPlan{
  }else if(stack==='next'){
   const base=p.has('src/app')||p.has('src/app/layout.tsx')||p.has('src/app/layout.jsx')||p.has('src/app/layout.js')?'src/':'';
   const helper=`${base}lib/opikey.${ext}`;const route=`${base}app/api/${DOORBELL_ROUTE}/route.${ext}`;
-  files.push({path:helper,text:nodeHelper(ts)},{path:route,text:`${HEADER}import { createDoorbell } from "@opikey/sdk";\nimport { store } from "${rel(route,helper).replace(/\.(ts|js)$/,'')}";\nexport const runtime = "nodejs";\nexport const dynamic = "force-dynamic";\nexport const POST = createDoorbell({ store });\n`},{path:'opikey/opikey_codes.sql',text:OPIKEY_CODES_SQL});
+  files.push({path:helper,text:nodeHelper(ts,adopt)},{path:route,text:`${HEADER}import { createDoorbell } from "@opikey/sdk";\nimport { store } from "${rel(route,helper).replace(/\.(ts|js)$/,'')}";\nexport const runtime = "nodejs";\nexport const dynamic = "force-dynamic";\nexport const POST = createDoorbell({ store });\n`},{path:'opikey/opikey_codes.sql',text:OPIKEY_CODES_SQL});
   doorbellUrl=`https://<your-domain>/api/${DOORBELL_ROUTE}`;env.push({name:'OPIKEY_DOORBELL_URL',hint:doorbellUrl},db,key);
   steps.push('Run opikey/opikey_codes.sql once in your database','Deploy',`Set ${DB_ENV} and OPIKEY_DOORBELL_URL=${doorbellUrl} in your hosting provider's environment settings`);
  }else if(stack==='express'){
   const helper=`opikey.${ext}`;
-  files.push({path:helper,text:nodeHelper(ts)+`import { createDoorbell, doorbellExpress } from "@opikey/sdk";\n/** Mount BEFORE express.json(): app.post("/${DOORBELL_ROUTE}", express.raw({ type: "*/*" }), doorbell); */\nexport const doorbell = doorbellExpress(createDoorbell({ store }));\n`},{path:'opikey/opikey_codes.sql',text:OPIKEY_CODES_SQL});
+  files.push({path:helper,text:nodeHelper(ts,adopt)+`import { createDoorbell, doorbellExpress } from "@opikey/sdk";\n/** Mount BEFORE express.json(): app.post("/${DOORBELL_ROUTE}", express.raw({ type: "*/*" }), doorbell); */\nexport const doorbell = doorbellExpress(createDoorbell({ store }));\n`},{path:'opikey/opikey_codes.sql',text:OPIKEY_CODES_SQL});
   doorbellUrl=`https://<your-domain>/${DOORBELL_ROUTE}`;env.push({name:'OPIKEY_DOORBELL_URL',hint:doorbellUrl},db,key);
   steps.push(`Add to your server, before app.use(express.json()): app.post("/${DOORBELL_ROUTE}", express.raw({ type: "*/*" }), doorbell) (import { doorbell } from "./opikey.${ext==='ts'?'js':ext}")`,'Run opikey/opikey_codes.sql once in your database','Deploy',`Set ${DB_ENV} and OPIKEY_DOORBELL_URL=${doorbellUrl}`);
  }else{

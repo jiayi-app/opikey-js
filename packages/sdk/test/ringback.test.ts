@@ -147,3 +147,19 @@ describe('database address',()=>{
   vi.stubEnv('OPIKEY_DATABASE_URL','postgres://d@db.example.com/x');expect(databaseUrl()).toBe('postgres://d@db.example.com/x');
  });
 });
+
+describe('adopt: an app moves its own keys into the Vault',()=>{
+ it('once per process, add only, names checked, never printed',async()=>{
+  for(const n of ['OPIKEY_DATABASE_URL','DATABASE_URL','POSTGRES_URL','SUPABASE_DB_URL'])vi.stubEnv(n,'');vi.stubEnv('STRIPE_SECRET_KEY','sk_test_value');
+  const calls=server(()=>Response.json({imported:[{name:'STRIPE_SECRET_KEY',service:'stripe',gateway_ready:true}],skipped:[]}));
+  const opi=new OpiKey({key:'k',adopt:['STRIPE_SECRET_KEY','NOT_SET_KEY']});await opi.whoami();await opi.whoami();await new Promise(r=>setTimeout(r,0));
+  const imports=calls.filter(c=>c.url.endsWith('/api/public/v1/vault/import'));expect(imports).toHaveLength(1);
+  expect(JSON.parse(String(imports[0]?.init.body))).toEqual({secrets:[{name:'STRIPE_SECRET_KEY',value:'sk_test_value'}],on_conflict:'skip'});
+  expect(header(imports[0],'authorization')).toBe('Bearer k');expect(String(opi)).not.toContain('sk_test');
+  expect(()=>new OpiKey({key:'k',adopt:['stripe key']})).toThrow(/environment variable names/);
+ });
+ it('with a code list it sends a one-time code; apps can never replace a key',async()=>{vi.stubEnv('RESEND_API_KEY','re_value_123');
+  const calls=server(()=>Response.json({imported:[],skipped:[]}));await new OpiKey({key:'k',store:memoryStore(),adopt:['RESEND_API_KEY']}).whoami();await new Promise(r=>setTimeout(r,0));
+  expect(header(calls.find(c=>c.url.endsWith('/vault/import')),'opi-code')).toMatch(/^opc_/);
+  await expect(new OpiKey({key:'k'}).importSecrets([{name:'STRIPE_SECRET_KEY',value:'x'}],{onConflict:'replace'})).rejects.toMatchObject({code:'vault_replace_not_allowed'});});
+});

@@ -87,6 +87,7 @@ function headerNumber(response:Response,name:string){const raw=response.headers.
 const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const API_NAME=/^[A-Za-z0-9_.-]{1,64}$/;
 const DEVICE_TOKEN=/^opd_[A-Za-z0-9_-]{16,256}$/;
+const ENV_NAME=/^[A-Z][A-Z0-9_]{0,127}$/;
 const METHODS=new Set<HttpMethod>(['GET','HEAD','POST','PUT','PATCH','DELETE','OPTIONS']);
 const SAFE_METHODS=new Set(['GET','HEAD','OPTIONS']);
 function apiPath(api:string,path:string){if(!API_NAME.test(api)||!path.startsWith('/')||path.startsWith('//'))throw new OpiError('invalid_request',0,'Provide an API name from your Vault and an absolute API path.');return '/api/public/gateway/'+encodeURIComponent(api)+path;}
@@ -116,13 +117,16 @@ export type OpiKeyOptions={
  device?:string;
  /** Project to act as, for an approved computer approved for several projects. Defaults to OPI_PROJECT. */
  project?:string;
+ /** Names of environment variables holding provider keys this app used before OPIKey (e.g. "STRIPE_SECRET_KEY").
+  * Once per process the SDK adds the ones that are set to your Vault (add only; only this app can use them), so you can then remove them from the app. */
+ adopt?:string[];
  /** OPI Keys belong on servers and in agents, never in browser code. */
  allowBrowser?:boolean;
 };
 
 /** OPIKey client. */
 export class OpiKey{
- #key:string;#device:string;#project:string;#store:CodeStore|null;#doorbell:string|null;#registered=false;#lastSweep=0;
+ #key:string;#device:string;#project:string;#store:CodeStore|null;#doorbell:string|null;#registered=false;#lastSweep=0;#adopt:string[];#adopted=false;
  readonly baseUrl:string;
  constructor(options:OpiKeyOptions={}){
   if(isBrowser()&&!options.allowBrowser)throw new OpiError('browser_origin_blocked',0,safeMessages['browser_origin_blocked']);
@@ -135,6 +139,7 @@ export class OpiKey{
   if(!this.#key&&!this.#device)throw new OpiAuthError('missing_key',401,'An OPI Key is required. Pass { key }, set OPI_KEY, or run on an approved computer with opi dev.');
   this.baseUrl=secureBaseUrl(options.baseUrl??'https://opikey.ai');
   this.#store=options.store??(!this.#device&&databaseUrl()?postgresStore():null);
+  this.#adopt=[...new Set(options.adopt??[])];if(this.#adopt.some(n=>!ENV_NAME.test(n)))throw new OpiError('invalid_request',0,'adopt must be environment variable names like STRIPE_SECRET_KEY.');
   const url=options.doorbellUrl??e?.['OPIKEY_DOORBELL_URL'];this.#doorbell=url?doorbellUrl(url):null;
  }
  toString(){return 'OpiKey { key: [hidden] }';}
@@ -155,6 +160,7 @@ export class OpiKey{
   if(this.#device){h.set('opi-device',this.#device);if(this.#project)h.set('opi-project',this.#project);}else h.set('authorization',`Bearer ${this.#key}`);return h;}
  /** Sends a request. Calls that need Leak protection get a fresh code; retries always use a new code and only happen when OPIKey says nothing was sent. */
  async #send(path:string,init:RequestInit={},options:SendOptions={}):Promise<Response>{
+  if(!this.#adopted&&this.#adopt.length&&!this.#device){this.#adopted=true;void this.#moveAdopted();}
   // Leak protection is optional per project: without a code list the call goes with the OPI Key alone, and OPIKey says if a code is needed.
   let ring=!!options.ring&&!this.#device&&!!this.#store;
   for(let attempt=0;;attempt++){
@@ -171,6 +177,9 @@ export class OpiKey{
    return response;
   }
  }
+ /** Once per process: adds adopted keys that are set in the environment to the Vault. Add only; existing names are skipped. */
+ async #moveAdopted(){const e=env()??{};const secrets=this.#adopt.filter(n=>e[n]).map(name=>({name,value:e[name]!}));if(!secrets.length)return;
+  try{await this.importSecrets(secrets);}catch{/* Best effort: the next start tries again. */}}
  async #register(){if(this.#registered||!this.#doorbell||this.#device)return;this.#registered=true;
   try{await globalThis.fetch(this.baseUrl+'/api/public/v1/ringback/doorbells',{method:'POST',headers:(()=>{const h=this.#headers({});h.set('content-type','application/json');return h;})(),body:JSON.stringify({url:this.#doorbell}),redirect:'manual'});}catch{/* The error below still explains what to do. */}}
  async #request(path:string,init:RequestInit={},options:SendOptions={}){
@@ -229,11 +238,13 @@ export class OpiKey{
  usage():Promise<AccountUsage>{return this.#json<AccountUsage>('/api/public/usage');}
  /** Names and metadata of the APIs this key can use. Never values. */
  async listSecrets():Promise<SecretMetadata[]>{return (await this.#json<{secrets:SecretMetadata[]}>('/api/public/secrets')).secrets;}
- /** Add API keys to the Vault (up to 200 per call). Values are encrypted by OPIKey and never returned. Works from an approved computer. */
+ /** Add API keys to the Vault (up to 200 per call). Values are encrypted by OPIKey and never returned.
+  * From an approved computer: full control. From an app's OPI Key: add only, and only that app can use the keys it adds. */
  async importSecrets(secrets:ImportSecret[],options:{onConflict?:'skip'|'replace'}={}):Promise<ImportResult>{
+  if(!this.#device&&options.onConflict==='replace')throw new OpiError('vault_replace_not_allowed',0,'Apps can add keys to the Vault but can\'t replace them. Replace a key in OPIKey or from an approved computer.');
   if(!Array.isArray(secrets)||secrets.length<1||secrets.length>200)throw new OpiError('invalid_request',0,'Import between 1 and 200 secrets at a time.');
   for(const s of secrets)if(!s||typeof s.name!=='string'||!API_NAME.test(s.name)||typeof s.value!=='string'||!s.value)throw new OpiError('invalid_request',0,'Each secret needs a name (letters, numbers, . _ -, up to 64) and a value.');
-  return this.#json<ImportResult>('/api/public/v1/vault/import',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({secrets:secrets.map(s=>({name:s.name,value:s.value,...(s.service?{service:s.service}:{}),...(s.base_url?{base_url:s.base_url}:{})})),on_conflict:options.onConflict??'skip'})});
+  return this.#json<ImportResult>('/api/public/v1/vault/import',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({secrets:secrets.map(s=>({name:s.name,value:s.value,...(s.service?{service:s.service}:{}),...(s.base_url?{base_url:s.base_url}:{})})),on_conflict:options.onConflict??'skip'})},{ring:!this.#device&&!!this.#store});
  }
  /** Wait until the owner approves or denies a held request. Returns the final status. */
  async waitForApproval(id:string,options:{timeoutMs:number}){if(!UUID.test(id))throw new OpiError('invalid_approval',0,'Invalid approval identifier.');const deadline=Date.now()+options.timeoutMs;

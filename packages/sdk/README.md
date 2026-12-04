@@ -58,6 +58,8 @@ On plain Node you can skip the wiring: `createDoorbell()` and `new OpiKey()` use
 const { response } = await opi.call('stripe', 'GET', '/v1/balance');
 ```
 
+**Moving your old keys:** list the environment variables your app used before in `adopt`, e.g. `new OpiKey({ store, adopt: ['STRIPE_SECRET_KEY'] })`. Once per start the SDK adds the ones that are set to your Vault. Apps can only add keys, never see, replace or delete them, and only that app can use the keys it adds. Then remove them from the app.
+
 OPI Keys belong on servers and in agents. The constructor refuses to run in browser code.
 
 ## How a call works

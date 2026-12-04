@@ -45,9 +45,11 @@ describe('opi import',()=>{
   expect(out).toContain('imported\tOPENAI_API_KEY\topenai');expect(out.join('\n')).toContain('already in your Vault');});
  it('imports nothing when the answer is not "yes", or with no terminal and no --yes',async()=>{const calls=server(ok);
   expect(await cli(['import'],fixture({'/app/.env':ENV},'no').io,KEY)).toBe(2);expect(await cli(['import'],fixture({'/app/.env':ENV}).io,KEY)).toBe(2);expect(calls).toHaveLength(0);});
- it('--yes --replace --remove imports a named file and removes only imported lines',async()=>{const {io,written}=fixture({'/app/config/.env.local':ENV});const calls=server(ok);
-  expect(await cli(['import','config/.env.local','--yes','--replace','--remove'],io,KEY)).toBe(0);expect(body(calls[0]).on_conflict).toBe('replace');
+ it('--yes --remove imports a named file and removes only imported lines',async()=>{const {io,written}=fixture({'/app/config/.env.local':ENV});const calls=server(ok);
+  expect(await cli(['import','config/.env.local','--yes','--remove'],io,KEY)).toBe(0);expect(body(calls[0]).on_conflict).toBe('skip');
   const after=written['/app/config/.env.local']??'';expect(after).not.toContain('OPENAI_API_KEY=');expect(after).not.toContain('RESEND_API_KEY=');expect(after).toContain('PORT=3000');expect(after).toContain('NEXT_PUBLIC_SUPABASE_URL=');});
+ it('--replace needs an approved computer: an app key can only add',async()=>{const {io,err,written}=fixture({'/app/config/.env.local':ENV});const calls=server(ok);
+  expect(await cli(['import','config/.env.local','--yes','--replace','--remove'],io,KEY)).not.toBe(0);expect(calls).toHaveLength(0);expect(written).toEqual({});expect(err.join()).toContain('vault_replace_not_allowed');});
  it('explains a missing file and a key without Vault write access',async()=>{const missing=fixture({});expect(await cli(['import'],missing.io,KEY)).toBe(64);expect(missing.err.join()).toContain('No .env files found');expect(await cli(['import','prod.env'],missing.io,KEY)).toBe(64);expect(missing.err.join()).toContain('No file at prod.env');
   const {io,err}=fixture({'/app/.env':ENV});server(()=>Response.json({error:{code:'vault_write_not_allowed'}},{status:403}));expect(await cli(['import','--yes'],io,KEY)).toBe(1);expect(err.join()).toContain('vault_write_not_allowed');});
  it('sends large files in batches of 200',async()=>{const big=Array.from({length:250},(_,i)=>`SERVICE_${i}_API_KEY=sk-proj-${'x'.repeat(10)}${i}`).join('\n');const {io}=fixture({'/app/.env':big});
