@@ -20,7 +20,7 @@ export type CliIO={out:(text:string)=>void;err:(text:string)=>void;
   /** Files under a folder, relative to it (no node_modules, .git or build output). */
   list?:(dir:string)=>Promise<string[]>}};
 
-const HELP=`OPIKey CLI: one OPIKey for every key. Commands work as \`opi\` or \`opikey\`.
+const HELP=`OPIKey CLI: one key for every key. Commands work as \`opi\` or \`opikey\`.
 
   opi login [--project NAME]       approve this computer for your projects (in your browser, with your authenticator)
   opi logout                       remove this computer's approval

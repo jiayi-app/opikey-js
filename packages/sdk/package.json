@@ -1,7 +1,7 @@
 {
   "name": "@opikey/sdk",
   "version": "0.6.0",
-  "description": "OPIKey SDK: one OPIKey for every key. Call any API in your Vault with Ring-back, so a stolen key does nothing. Includes the doorbell for your app.",
+  "description": "OPIKey SDK: one key for every key. Call any API in your Vault with Ring-back, so a stolen key does nothing. Includes the doorbell for your app.",
   "keywords": [
     "opikey",
     "api-keys",

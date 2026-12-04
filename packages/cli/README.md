@@ -1,6 +1,6 @@
 # @opikey/cli
 
-The command line for OPIKey: one OPIKey for every key. Approve this computer, add Leak protection to your app, ask any API in plain language, make exact calls and move your API keys into your Vault. Node 20+.
+The command line for OPIKey: one key for every key. Approve this computer, add Leak protection to your app, ask any API in plain language, make exact calls and move your API keys into your Vault. Node 20+.
 
 ```bash
 npm install --global @opikey/cli

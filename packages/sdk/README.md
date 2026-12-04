@@ -1,6 +1,6 @@
 # @opikey/sdk
 
-The SDK for OPIKey: one OPIKey for every key. Call any API in your Vault with one OPI Key, in plain language with AI mode or with exact calls. The real API keys never reach your code.
+The SDK for OPIKey: one key for every key. Call any API in your Vault with one OPI Key, in plain language with AI mode or with exact calls. The real API keys never reach your code.
 
 **Leak protection** (optional, turned on per app) makes the key two-factor: every call carries a fresh one-time code that your app writes to its own code list first. Before OPIKey answers, it rings your app's doorbell to confirm the code. A stolen OPI Key has no way to put codes on your list, so it does nothing, and OPIKey pauses it and emails you.
 

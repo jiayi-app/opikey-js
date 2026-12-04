@@ -1,5 +1,5 @@
 /**
- * @opikey/sdk: one OPIKey for every key, with Leak protection.
+ * @opikey/sdk: one key for every key, with Leak protection.
  * Every call carries a fresh one-time code that your app writes to its own code list first. Before OPIKey answers,
  * it rings your app's doorbell to confirm the code, so a stolen OPI Key does nothing.
  */

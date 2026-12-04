@@ -1,7 +1,7 @@
 {
   "name": "@opikey/cli",
   "version": "0.8.0",
-  "description": "OPIKey CLI: one OPIKey for every key. Approve this computer, add Ring-back to your app with opi init, make AI mode and exact API calls, and move your .env keys into your Vault.",
+  "description": "OPIKey CLI: one key for every key. Approve this computer, add Ring-back to your app with opi init, make AI mode and exact API calls, and move your .env keys into your Vault.",
   "keywords": [
     "opikey",
     "cli",
