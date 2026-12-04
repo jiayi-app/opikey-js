@@ -3,7 +3,7 @@
  * Every call carries a fresh one-time code that your app writes to its own code list first. Before OPIKey answers,
  * it rings your app's doorbell to confirm the code, so a stolen OPI Key does nothing.
  */
-import {OpiError,OpiAuthError,OpiTimeoutError,OpiDoorbellUrlError,OpiStoreError,OpiCodesExhaustedError,OpiRingbackSetupError,typedError,safeMessages,OPIKEY_CODES,type Details} from './errors.js';
+import {OpiError,OpiAuthError,OpiTimeoutError,OpiDoorbellUrlError,OpiStoreError,OpiRingbackSetupError,typedError,safeMessages,OPIKEY_CODES,type Details} from './errors.js';
 import {CODE_PATTERN,CODE_TTL_MS,SWEEP_AFTER_MS,hashCode,makeCode} from './codes.js';
 import {postgresStore,databaseUrl,type CodeStore} from './stores.js';
 import {RING_KEYS_URL} from './doorbell.js';
@@ -61,7 +61,6 @@ export type Doorbell={id:string;url:string;status:'checking'|'pending'|'active'|
 export type RingbackInfo={status:RingbackStatus;doorbells:Doorbell[];devices?:number};
 export type RingbackTest={ok:boolean;steps:{step:'reached'|'signature'|'saved'|'confirmed'|string;ok:boolean;error?:string}[]};
 export type Device={id:string;name:string;country?:string|null;approved_at?:string;last_used_at?:string|null;projects?:{id:string;name:string}[]};
-export type SandboxKey={id:string;key:string;name:string;deadline:string;codes:string[];project_id?:string};
 export type DoctorCheck={name:string;ok:boolean;detail?:string;fix?:string};
 
 // ---------------------------------------------------------------------------
@@ -117,15 +116,13 @@ export type OpiKeyOptions={
  device?:string;
  /** Project to act as, for an approved computer approved for several projects. Defaults to OPI_PROJECT. */
  project?:string;
- /** A sandbox key's pack of one-time codes (from `opi.sandboxKey()` in your app). One is used per call. */
- codes?:string[];
  /** OPI Keys belong on servers and in agents, never in browser code. */
  allowBrowser?:boolean;
 };
 
 /** OPIKey client. */
 export class OpiKey{
- #key:string;#device:string;#project:string;#store:CodeStore|null;#codes:string[]|null;#doorbell:string|null;#registered=false;#lastSweep=0;
+ #key:string;#device:string;#project:string;#store:CodeStore|null;#doorbell:string|null;#registered=false;#lastSweep=0;
  readonly baseUrl:string;
  constructor(options:OpiKeyOptions={}){
   if(isBrowser()&&!options.allowBrowser)throw new OpiError('browser_origin_blocked',0,safeMessages['browser_origin_blocked']);
@@ -137,20 +134,16 @@ export class OpiKey{
   this.#key=options.key??(e?.['OPI_KEY']||e?.['OPIKEY_KEY']||e?.['OPIKEY']||'');
   if(!this.#key&&!this.#device)throw new OpiAuthError('missing_key',401,'An OPI Key is required. Pass { key }, set OPI_KEY, or run on an approved computer with opi dev.');
   this.baseUrl=secureBaseUrl(options.baseUrl??'https://opikey.ai');
-  this.#store=options.store??(!this.#device&&!options.codes&&databaseUrl()?postgresStore():null);
-  if(options.codes){if(!Array.isArray(options.codes)||options.codes.some(c=>!CODE_PATTERN.test(c)))throw new OpiError('invalid_request',0,'codes must be one-time codes from opi.sandboxKey().');this.#codes=[...options.codes];}else this.#codes=null;
+  this.#store=options.store??(!this.#device&&databaseUrl()?postgresStore():null);
   const url=options.doorbellUrl??e?.['OPIKEY_DOORBELL_URL'];this.#doorbell=url?doorbellUrl(url):null;
  }
  toString(){return 'OpiKey { key: [hidden] }';}
  toJSON(){return {baseUrl:this.baseUrl,key:'[hidden]'};}
  [Symbol.for('nodejs.util.inspect.custom')](){return this.toString();}
- /** How this client proves its calls: "device" (approved computer), "codes" (sandbox pack), "store" (Leak protection) or "key" (no code store: only calls that don't need a code work). */
- get mode():'device'|'codes'|'store'|'key'{return this.#device?'device':this.#codes?'codes':this.#store?'store':'key';}
- /** One-time codes left in a sandbox key's pack, or null. */
- get codesLeft(){return this.#codes?.length??null;}
+ /** How this client proves its calls: "device" (approved computer), "store" (Leak protection) or "key" (no code store: only calls that don't need a code work). */
+ get mode():'device'|'store'|'key'{return this.#device?'device':this.#store?'store':'key';}
 
  async #code():Promise<string>{
-  if(this.#codes){const c=this.#codes.shift();if(!c)throw new OpiCodesExhaustedError('codes_exhausted',0,safeMessages['codes_exhausted']??'This sandbox key has no codes left.');return c;}
   if(!this.#store)throw new OpiStoreError('store_missing',0,'This call needs Leak protection: set OPIKEY_DATABASE_URL (or pass { store }) so the SDK can write one-time codes, or run on an approved computer.');
   const code=makeCode();const store=this.#store;
   try{await store.put([{hash:await hashCode(code),purpose:'call',expiresAt:new Date(Date.now()+CODE_TTL_MS)}]);}
@@ -163,7 +156,7 @@ export class OpiKey{
  /** Sends a request. Calls that need Leak protection get a fresh code; retries always use a new code and only happen when OPIKey says nothing was sent. */
  async #send(path:string,init:RequestInit={},options:SendOptions={}):Promise<Response>{
   // Leak protection is optional per project: without a code list the call goes with the OPI Key alone, and OPIKey says if a code is needed.
-  let ring=!!options.ring&&!this.#device&&!!(this.#store||this.#codes);
+  let ring=!!options.ring&&!this.#device&&!!this.#store;
   for(let attempt=0;;attempt++){
    const headers=this.#headers(init);if(ring)headers.set('opi-code',await this.#code());
    let response:Response;
@@ -171,7 +164,7 @@ export class OpiKey{
    catch(error){if(ring&&options.idempotent&&attempt<2&&!init.signal?.aborted){await wait(200*(attempt+1));continue;}throw error;}
    if(response.ok||response.status<400)return response;
    const {code}=await errorCode(response);
-   if(code==='code_missing'&&!ring&&!this.#device&&(this.#store||this.#codes)&&attempt<1){ring=true;continue;} // Endpoint needs a code after all.
+   if(code==='code_missing'&&!ring&&!this.#device&&this.#store&&attempt<1){ring=true;continue;} // Endpoint needs a code after all.
    if(ring&&code==='doorbell_unreachable'&&attempt<2){await wait(250*(attempt+1));continue;} // Nothing was forwarded.
    if(ring&&code==='code_expired'&&attempt<1)continue; // Nothing was forwarded.
    if(code==='ringback_not_set_up')await this.#register();
@@ -260,26 +253,6 @@ export class OpiKey{
  /** Remove an approved computer. */
  async removeDevice(id:string){if(!UUID.test(id))throw new OpiError('invalid_request',0,'Invalid device id.');await this.#request('/api/public/v1/devices/'+encodeURIComponent(id),{method:'DELETE'});}
 
- /**
-  * A short-lived key for an agent sandbox, with a pack of one-time codes written to YOUR code list.
-  * Give the sandbox `{ key, codes }`: there, `new OpiKey({ key, codes })` uses one code per call and OPIKey rings your app to confirm each one.
-  */
- async sandboxKey(options:{name:string;apis:string[];ttlMinutes?:number;codes?:number;writes?:boolean}):Promise<SandboxKey>{
-  const ttl=options.ttlMinutes??60;const count=options.codes??200;
-  if(!options.name||options.name.length>80)throw new OpiError('invalid_request',0,'Give the sandbox key a name of up to 80 characters.');
-  if(!Number.isInteger(ttl)||ttl<1||ttl>1440)throw new OpiError('invalid_request',0,'ttlMinutes must be between 1 and 1440 (24 hours).');
-  if(!Number.isInteger(count)||count<1||count>2000)throw new OpiError('invalid_request',0,'codes must be between 1 and 2000.');
-  if(!this.#store)throw new OpiStoreError('store_missing',0,'sandboxKey() writes its codes to your code list: set OPIKEY_DATABASE_URL or pass { store }.');
-  if(!Array.isArray(options.apis)||!options.apis.length)throw new OpiError('invalid_request',0,'Choose at least one API for the sandbox key.');
-  let ids=options.apis;if(ids.some(a=>!UUID.test(a))){const list=await this.listSecrets();ids=options.apis.map(a=>UUID.test(a)?a:list.find(s=>s.name===a)?.id??'');if(ids.includes(''))throw new OpiError('invalid_request',0,'Unknown API name for this key.');}
-  const deadline=new Date(Date.now()+ttl*60_000).toISOString();
-  const created=await this.#json<{id:string;key:string;name:string;deadline:string;project_id?:string}>('/api/public/v1/temporary-keys',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name:options.name,apis:ids,deadline,sandbox:true,writes:!!options.writes})},{ring:true});
-  const codes=Array.from({length:count},makeCode);const expiresAt=new Date(created.deadline);
-  try{for(let i=0;i<codes.length;i+=500)await this.#store.put(await Promise.all(codes.slice(i,i+500).map(async c=>({hash:await hashCode(c),purpose:'child' as const,expiresAt}))));}
-  catch{throw new OpiStoreError('store_unavailable',0,`The sandbox key was created (${created.id}) but its codes couldn't be saved. It expires on its own at ${created.deadline}; revoke it in OPIKey if you won't use it.`);}
-  return {...created,codes};
- }
-
  /** MCP over HTTP for the CLI bridge (`opi mcp`). Sends one JSON-RPC message and returns the replies. */
  async mcp(message:unknown,options:{sessionId?:string;signal?:AbortSignal}={}):Promise<{sessionId:string|null;messages:unknown[]}>{
   const headers=new Headers({'content-type':'application/json',accept:'application/json, text/event-stream'});if(options.sessionId)headers.set('mcp-session-id',options.sessionId);
@@ -293,9 +266,8 @@ export class OpiKey{
  /** Checks your Leak protection setup and says how to fix each problem. Never prints keys or codes. */
  async doctor(options:{keysUrl?:string}={}):Promise<{ok:boolean;checks:DoctorCheck[]}>{
   const checks:DoctorCheck[]=[];const add=(name:string,ok:boolean,detail?:string,fix?:string)=>checks.push({name,ok,...(detail?{detail}:{}),...(fix?{fix}:{})});
-  add('credentials',true,this.#device?'approved computer session':this.#codes?'sandbox key with codes':'OPI Key (value hidden)');
+  add('credentials',true,this.#device?'approved computer session':'OPI Key (value hidden)');
   if(this.#device){add('ring-back',true,'approved computers skip the ring');}
-  else if(this.#codes){add('codes',this.#codes.length>0,`${this.#codes.length} codes left`,this.#codes.length?undefined:'Create a new sandbox key.');}
   else{
    const store=this.#store;
    if(!store)add('code store',false,undefined,'Set OPIKEY_DATABASE_URL to the Postgres database that holds opikey_codes (the same one your doorbell uses).');

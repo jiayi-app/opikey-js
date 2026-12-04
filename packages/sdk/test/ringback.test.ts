@@ -1,6 +1,6 @@
 import {afterEach,describe,expect,it,vi} from 'vitest';
 import {OpiKey,memoryStore,postgresStore,databaseUrl,createDoorbell,doorbellExpress,makeCode,hashCode,isCode,CODE_PATTERN,OPIKEY_CODES_SQL,
- OpiRingbackSetupError,OpiRingbackRejectedError,OpiDoorbellUnreachableError,OpiStoreError,OpiCodesExhaustedError,OpiDoorbellUrlError,OpiDeviceError,OpiCodeError,OpiAuthError,type CodeStore} from '../src/index';
+ OpiRingbackSetupError,OpiRingbackRejectedError,OpiDoorbellUnreachableError,OpiStoreError,OpiDoorbellUrlError,OpiDeviceError,OpiCodeError,OpiAuthError,type CodeStore} from '../src/index';
 import {base64url} from '../src/codes';
 afterEach(()=>{vi.unstubAllGlobals();vi.unstubAllEnvs();vi.useRealTimers();});
 
@@ -39,8 +39,8 @@ describe('stores',()=>{
   const down=postgresStore({query:async()=>{throw new Error('connection refused');}});await expect(down.put([{hash:'x',purpose:'call',expiresAt:new Date()}])).rejects.toBeInstanceOf(OpiStoreError);await expect(down.take('x')).rejects.toBeInstanceOf(OpiStoreError);});
  it('postgres: with no address it says to set OPIKEY_DATABASE_URL',async()=>{vi.stubEnv('OPIKEY_DATABASE_URL','');vi.stubEnv('DATABASE_URL','');expect(databaseUrl()).toBe('');const e=await postgresStore().take('x').catch(x=>x);expect(e).toBeInstanceOf(OpiStoreError);expect(e.message).toContain('OPIKEY_DATABASE_URL');
   vi.stubEnv('DATABASE_URL','postgres://u:p@db.example.com/app');expect(databaseUrl()).toBe('postgres://u:p@db.example.com/app');vi.stubEnv('OPIKEY_DATABASE_URL','postgres://u:p@codes.example.com/app');expect(databaseUrl()).toBe('postgres://u:p@codes.example.com/app');});
- it('the client uses OPIKEY_DATABASE_URL by default, but not on an approved computer or with a code pack',()=>{vi.stubEnv('OPIKEY_DATABASE_URL','postgres://u:p@db.example.com/app');expect(new OpiKey({key:'k'}).mode).toBe('store');
-  expect(new OpiKey({device:DEVICE}).mode).toBe('device');expect(new OpiKey({key:'k',codes:[makeCode()]}).mode).toBe('codes');vi.stubEnv('OPIKEY_DATABASE_URL','');vi.stubEnv('DATABASE_URL','');expect(new OpiKey({key:'k'}).mode).toBe('key');});
+ it('the client uses OPIKEY_DATABASE_URL by default, but not on an approved computer',()=>{vi.stubEnv('OPIKEY_DATABASE_URL','postgres://u:p@db.example.com/app');expect(new OpiKey({key:'k'}).mode).toBe('store');
+  expect(new OpiKey({device:DEVICE}).mode).toBe('device');vi.stubEnv('OPIKEY_DATABASE_URL','');vi.stubEnv('DATABASE_URL','');expect(new OpiKey({key:'k'}).mode).toBe('key');});
 });
 
 describe('doorbell',()=>{
@@ -115,19 +115,6 @@ describe('approved computers',()=>{
  it('read OPI_DEVICE and OPI_PROJECT (set by opi dev) and validate them',async()=>{vi.stubEnv('OPI_KEY','');vi.stubEnv('OPI_DEVICE',DEVICE);vi.stubEnv('OPI_PROJECT',PROJECT);expect(new OpiKey().mode).toBe('device');
   expect(()=>new OpiKey({device:'opd_short'})).toThrow(OpiAuthError);expect(()=>new OpiKey({device:DEVICE,project:'not-an-id'})).toThrow();});
  it('map device errors to OpiDeviceError with a fix',async()=>{server(()=>err('device_not_approved',403));const e=await new OpiKey({device:DEVICE}).call({api:'a',path:'/x'}).catch(x=>x);expect(e).toBeInstanceOf(OpiDeviceError);expect(e.fix).toContain('opi login');});
-});
-
-describe('sandbox keys',()=>{
- it('creates a child key and writes its code pack to YOUR code list',async()=>{const store=memoryStore();const calls=server((url,init)=>url.endsWith('/secrets')?Response.json({secrets:[{id:'40000000-0000-4000-8000-000000000004',name:'openai'}]}):Response.json({id:'c1',key:'opk_live_child',name:'agent',deadline:JSON.parse(String(init.body)).deadline},{status:201}));
-  const sb=await new OpiKey({key:'k',store}).sandboxKey({name:'agent',apis:['openai'],ttlMinutes:30,codes:5});
-  const create=calls.find(c=>c.url.endsWith('/temporary-keys'))!;const sent=JSON.parse(String(create.init.body));expect(sent).toMatchObject({name:'agent',apis:['40000000-0000-4000-8000-000000000004'],sandbox:true,writes:false});expect(header(create,'opi-code')).toMatch(/^opc_/);
-  expect(sb.codes).toHaveLength(5);for(const c of sb.codes)expect(await store.take(await hashCode(c))).toBe('mine');});
- it('in the sandbox, uses one code per call and stops when the pack is empty',async()=>{const codes=[makeCode(),makeCode()];const calls=server(()=>Response.json({}));const child=new OpiKey({key:'opk_live_child',codes});
-  await child.call({api:'a',path:'/x'});await child.call({api:'a',path:'/x'});expect(calls.map(c=>header(c,'opi-code'))).toEqual(codes);expect(child.codesLeft).toBe(0);
-  await expect(child.call({api:'a',path:'/x'})).rejects.toBeInstanceOf(OpiCodesExhaustedError);});
- it('validates limits before creating anything',async()=>{const calls=server(()=>Response.json({}));const opi=new OpiKey({key:'k',store:memoryStore()});
-  await expect(opi.sandboxKey({name:'a',apis:['x'],ttlMinutes:1441})).rejects.toMatchObject({code:'invalid_request'});await expect(opi.sandboxKey({name:'a',apis:['x'],codes:2001})).rejects.toMatchObject({code:'invalid_request'});
-  vi.stubEnv('OPIKEY_DATABASE_URL','');vi.stubEnv('DATABASE_URL','');await expect(new OpiKey({key:'k'}).sandboxKey({name:'a',apis:['x']})).rejects.toMatchObject({code:'store_missing'});expect(calls).toHaveLength(0);});
 });
 
 describe('end to end with a real doorbell',()=>{

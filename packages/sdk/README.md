@@ -108,19 +108,6 @@ await opi.batch([{ api: 'openai', path: '/v1/models' }, { api: 'stripe', path: '
 
 The provider's response comes back unchanged, including its own error responses. OPIKey's own errors throw. `ringback` is `"confirmed"` or `"device"`. `opi.fetch(api, path, init)` returns the raw `Response` and throws on any non-2xx.
 
-## Sandbox keys
-
-Give an agent sandbox (E2B, Daytona, OpenClaw…) its own short-lived key that still rings your app:
-
-```ts
-// In your app:
-const { key, codes } = await opi.sandboxKey({ name: 'agent', apis: ['openai'], ttlMinutes: 60, codes: 200 });
-// In the sandbox:
-const child = new OpiKey({ key, codes }); // one code per call; OpiCodesExhaustedError when they run out
-```
-
-The codes are written to your code list, so OPIKey rings your doorbell for each sandbox call. Sandbox keys are read-only unless you pass `writes: true`, and last at most 24 hours.
-
 ## Leak protection helpers
 
 ```ts
@@ -154,7 +141,6 @@ Every error extends `OpiError` (also exported as `OpiKeyError`), with a safe `co
 | `OpiDeviceError` | `device_not_approved`, `device_invalid` | `opi login` |
 | `OpiDoorbellUrlError` | `doorbell_url_missing`, `invalid_doorbell_url` | Set a public https `OPIKEY_DOORBELL_URL` |
 | `OpiStoreError` | `store_missing`, `store_unavailable` | Pass `{ store }`; check the `opikey_codes` table |
-| `OpiCodesExhaustedError` | `codes_exhausted` | Create a new sandbox key |
 | `OpiKeyPausedError` | `key_paused` | Resume the key in OPIKey |
 | `OpiAuthError` | 401 `invalid_key`, `missing_key` | |
 | `OpiInsufficientCreditsError` | 402 | |
@@ -166,8 +152,8 @@ Never log native fetch errors, request or response bodies, keys or codes. Base U
 
 ## New in 0.6 (breaking)
 
-- **Leak protection.** Calls that reach a provider (`call`, `fetch`, `batch`, `ai`, `sandboxKey`) need a code store or an approved-computer session. With only an OPI Key (and no `OPIKEY_DATABASE_URL`) they throw `store_missing` before sending anything.
-- New: `createDoorbell`, `doorbellExpress`, `postgresStore` (any Postgres, by connection URL), `databaseUrl`, `memoryStore`, `OPIKEY_CODES_SQL`, `batch`, `sandboxKey`, `ringback`, `testRingback`, `registerDoorbell`, `doctor`, `devices`, `removeDevice`, `mcp`, and the Leak protection error classes.
+- **Leak protection.** Calls that reach a provider (`call`, `fetch`, `batch`, `ai`) send a one-time code when Leak protection is on for the app. With only an OPI Key (and no `OPIKEY_DATABASE_URL`) they throw `store_missing` before sending anything.
+- New: `createDoorbell`, `doorbellExpress`, `postgresStore` (any Postgres, by connection URL), `databaseUrl`, `memoryStore`, `OPIKEY_CODES_SQL`, `batch`, `ringback`, `testRingback`, `registerDoorbell`, `doctor`, `devices`, `removeDevice`, `mcp`, and the Leak protection error classes.
 - `call(api, method, path, body)` short form; `CallResult.ringback`.
 - AI Firewall is gone: `check` is `{ verdict, reason, safety }`, `usage().breakdown_usd` is `{ api_calls, ai_mode }`, and `whoami()` has `ringback` and `project` instead of `firewall_level`.
 - Removed: `credits()`, the `*_credits` fields and `creditsCharged`. Use dollars (`costUsd`, `usage()`).

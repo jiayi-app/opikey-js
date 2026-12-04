@@ -19,7 +19,6 @@ const FIXES:Record<string,{fix:string;docs?:string}>={
  invalid_doorbell_url:{fix:'The doorbell address must be a public https:// URL that OPIKey can reach. For local development, run your app with opi dev.',docs:`${DOCS}#doorbell`},
  store_missing:{fix:'The SDK looks for your database in OPIKEY_DATABASE_URL, DATABASE_URL, POSTGRES_URL or SUPABASE_DB_URL. Set OPIKEY_DATABASE_URL if none is there, or pass { store }. On your own computer, use opi dev instead.',docs:`${DOCS}#stores`},
  store_unavailable:{fix:'The SDK couldn\'t use your code list, so the call was not sent. Check OPIKEY_DATABASE_URL, that the opikey_codes table exists, and that the postgres driver is installed (npm install postgres).',docs:`${DOCS}#stores`},
- codes_exhausted:{fix:'This sandbox key has used all of its one-time codes. Create a new sandbox key with more codes.',docs:`${DOCS}#sandbox-keys`},
 };
 
 export class OpiError extends Error{
@@ -73,8 +72,6 @@ export class OpiDeviceError extends OpiError{}
 export class OpiDoorbellUrlError extends OpiError{}
 /** Thrown before any request: no code store was given, or writing the code failed. */
 export class OpiStoreError extends OpiError{}
-/** A sandbox key ran out of one-time codes. */
-export class OpiCodesExhaustedError extends OpiError{}
 
 /** Same class as `OpiError`, under the name used in the OPIKey docs. */
 export const OpiKeyError=OpiError;export type OpiKeyError=OpiError;
@@ -93,7 +90,7 @@ export const safeMessages:Record<string,string>={
  code_missing:'This call needs a one-time code (OPI-Code).',code_invalid:'The one-time code is malformed.',code_expired:'The one-time code expired before the call reached OPIKey.',code_reused:'This one-time code was already used.',
  ringback_rejected:'This call wasn\'t confirmed by your app. The key is paused.',doorbell_unreachable:'OPIKey couldn\'t reach your app\'s doorbell, so nothing was sent.',
  device_not_approved:'This computer isn\'t approved for this project.',device_invalid:'This computer\'s approval is no longer valid.',
- temporary_key_cannot_create_keys:'A temporary key cannot create keys.',temporary_key_access_exceeded:'The selected APIs exceed the project key\'s access.',invalid_deadline:'The deadline is not allowed.',
+
 };
 /** Error codes that OPIKey itself returns. Any other error on an exact call is the provider's own response. */
 export const OPIKEY_CODES=new Set([...Object.keys(safeMessages),'approval_required','check_held','security_blocked','response_blocked_injection','safety_check_blocked']);

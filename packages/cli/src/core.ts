@@ -63,7 +63,7 @@ const REMOVED:Record<string,[string,string]>={
  run:['0.7','OPIKey no longer hands secret values to programs. To run your app locally, use opi dev -- <command>.'],
  credits:['0.8','Use opi usage.'],
  keys:['0.5','Manage OPI Keys on the Projects page at opikey.ai.'],secrets:['0.5','Use opi apis to see what this project can use.'],setup:['0.5','Use opi init.'],
- subkey:['0.5','Use sandbox keys: opi.sandboxKey() in @opikey/sdk.'],inbox:['0.5','Agent Inbox was removed.'],
+ subkey:['0.5','Sub-keys were removed. Use one OPI Key per app.'],inbox:['0.5','Agent Inbox was removed.'],
 };
 const METHODS=new Set(['GET','HEAD','POST','PUT','PATCH','DELETE','OPTIONS']);
 const DEVICE_TOKEN=/^opd_[A-Za-z0-9_-]{16,256}$/;
