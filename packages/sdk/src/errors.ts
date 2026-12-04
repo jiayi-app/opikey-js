@@ -1,11 +1,11 @@
-/** Errors thrown by the OPIKey SDK. Every error has a stable `code`; Ring-back errors also carry a plain `fix` and a `docs` link. */
+/** Errors thrown by the OPIKey SDK. Every error has a stable `code`; Leak protection errors also carry a plain `fix` and a `docs` link. */
 export type Details=Record<string,string|number|boolean|null>;
 
-const DOCS='https://opikey.ai/docs/ring-back-reference';
+const DOCS='https://opikey.ai/docs/ringback-reference';
 /** What to do about each error, kept in the SDK so messages never depend on response text. */
 const FIXES:Record<string,{fix:string;docs?:string}>={
- ringback_not_set_up:{fix:'Set up Ring-back: add the doorbell to your app (opi init, or the setup prompt in OPIKey), publish, set OPIKEY_DOORBELL_URL, then approve the doorbell in OPIKey → your project → OPI Key → Ring-back.',docs:`${DOCS}#ringback_not_set_up`},
- ringback_waiting:{fix:'Approve the doorbell in OPIKey → your project → OPI Key → Ring-back.',docs:`${DOCS}#ringback_waiting`},
+ ringback_not_set_up:{fix:'Set up Leak protection: add the doorbell to your app (opi init, or the setup prompt in OPIKey), publish, set OPIKEY_DOORBELL_URL, then approve the doorbell in OPIKey → your project → OPI Key → Leak protection.',docs:`${DOCS}#ringback_not_set_up`},
+ ringback_waiting:{fix:'Approve the doorbell in OPIKey → your project → OPI Key → Leak protection.',docs:`${DOCS}#ringback_waiting`},
  code_missing:{fix:'Use @opikey/sdk 0.6 or later with a code store, or run on an approved computer (opi login).',docs:`${DOCS}#code_missing`},
  code_invalid:{fix:'Let the SDK make codes. Codes look like opc_ followed by 43 characters.',docs:`${DOCS}#code_invalid`},
  code_expired:{fix:'More than 60 seconds passed between making the code and calling. Retry the call.',docs:`${DOCS}#code_expired`},
@@ -17,7 +17,7 @@ const FIXES:Record<string,{fix:string;docs?:string}>={
  device_invalid:{fix:'This computer\'s approval has expired or was removed. Run opi login.',docs:`${DOCS}#device_not_approved`},
  doorbell_url_missing:{fix:'Set OPIKEY_DOORBELL_URL on your server to the public HTTPS address of your doorbell route, or pass { doorbellUrl }.',docs:`${DOCS}#doorbell`},
  invalid_doorbell_url:{fix:'The doorbell address must be a public https:// URL that OPIKey can reach. For local development, run your app with opi dev.',docs:`${DOCS}#doorbell`},
- store_missing:{fix:'Set OPIKEY_DATABASE_URL to your Postgres connection string (the database that holds opikey_codes), or pass { store }. On your own computer, use opi dev instead.',docs:`${DOCS}#stores`},
+ store_missing:{fix:'The SDK looks for your database in OPIKEY_DATABASE_URL, DATABASE_URL, POSTGRES_URL or SUPABASE_DB_URL. Set OPIKEY_DATABASE_URL if none is there, or pass { store }. On your own computer, use opi dev instead.',docs:`${DOCS}#stores`},
  store_unavailable:{fix:'The SDK couldn\'t use your code list, so the call was not sent. Check OPIKEY_DATABASE_URL, that the opikey_codes table exists, and that the postgres driver is installed (npm install postgres).',docs:`${DOCS}#stores`},
  codes_exhausted:{fix:'This sandbox key has used all of its one-time codes. Create a new sandbox key with more codes.',docs:`${DOCS}#sandbox-keys`},
 };
@@ -54,8 +54,8 @@ export class OpiFeaturePausedError extends OpiError{}
 /** 503: the AI model is unavailable. Nothing was charged. */
 export class OpiAiUnavailableError extends OpiError{}
 
-// Ring-back
-/** Ring-back isn't set up for this key yet (no approved doorbell). */
+// Leak protection
+/** Leak protection isn't set up for this key yet (no approved doorbell). */
 export class OpiRingbackSetupError extends OpiError{}
 /** A doorbell is waiting for the owner's approval in OPIKey. */
 export class OpiRingbackWaitingError extends OpiError{}
@@ -89,7 +89,7 @@ export const safeMessages:Record<string,string>={
  browser_origin_blocked:'OPI Keys can\'t be used from browser code. Call OPIKey from your server or agent.',
  confirmation_invalid:'This confirmation is unknown, already used, expired or for a different input.',feature_paused:'This feature is paused.',
  ai_mode_unavailable:'AI mode is temporarily unavailable. Nothing was charged.',vault_write_not_allowed:'This connection can\'t add APIs to the Vault. Use an approved computer (opi login).',invalid_request:'The request is not valid.',
- ringback_not_set_up:'Ring-back isn\'t set up for this key.',ringback_waiting:'A doorbell is waiting for your approval in OPIKey.',
+ ringback_not_set_up:'Leak protection isn\'t set up for this key.',ringback_waiting:'A doorbell is waiting for your approval in OPIKey.',
  code_missing:'This call needs a one-time code (OPI-Code).',code_invalid:'The one-time code is malformed.',code_expired:'The one-time code expired before the call reached OPIKey.',code_reused:'This one-time code was already used.',
  ringback_rejected:'This call wasn\'t confirmed by your app. The key is paused.',doorbell_unreachable:'OPIKey couldn\'t reach your app\'s doorbell, so nothing was sent.',
  device_not_approved:'This computer isn\'t approved for this project.',device_invalid:'This computer\'s approval is no longer valid.',

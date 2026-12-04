@@ -1,5 +1,5 @@
 /**
- * @opikey/sdk: one OPIKey for every key, with Ring-back.
+ * @opikey/sdk: one OPIKey for every key, with Leak protection.
  * Every call carries a fresh one-time code that your app writes to its own code list first. Before OPIKey answers,
  * it rings your app's doorbell to confirm the code, so a stolen OPI Key does nothing.
  */
@@ -11,7 +11,7 @@ import {SDK_VERSION} from './version.js';
 
 export * from './errors.js';
 export {CODE_PATTERN,CODE_TTL_MS,makeCode,hashCode,isCode} from './codes.js';
-export {memoryStore,postgresStore,databaseUrl,OPIKEY_CODES_SQL,type CodeStore,type CodeEntry,type CodePurpose,type TakeResult} from './stores.js';
+export {memoryStore,postgresStore,databaseUrl,DATABASE_URL_NAMES,OPIKEY_CODES_SQL,type CodeStore,type CodeEntry,type CodePurpose,type TakeResult} from './stores.js';
 export {createDoorbell,doorbellExpress,parseSignature,RING_KEYS_URL,SIGNATURE_WINDOW_S,type DoorbellOptions} from './doorbell.js';
 export {SDK_VERSION} from './version.js';
 
@@ -44,7 +44,7 @@ export type CallInput={api:string;method?:HttpMethod;path:string;body?:unknown;q
 export type CallResult={response:Response;status:number;ok:boolean;check:Check|null;usage:Usage|null;
  /** What this call cost in dollars, or null if the server didn't say. */
  costUsd:number|null;
- /** "confirmed" when Ring-back confirmed the call, "device" for an approved computer. */
+ /** "confirmed" when Leak protection confirmed the call, "device" for an approved computer. */
  ringback:'confirmed'|'device'|null};
 export type BatchCall={api:string;method?:HttpMethod;path:string;body?:unknown;query?:Record<string,string|number|boolean|null>;headers?:Record<string,string>};
 export type BatchCallResult={index:number;api:string;method:string;path:string;status:number;ok:boolean;response:unknown;error?:{code:string;message:string};request_id?:string};
@@ -111,7 +111,7 @@ export type OpiKeyOptions={
  /** Where the SDK writes one-time codes. Must be the same store your doorbell checks.
   * Defaults to postgresStore() when OPIKEY_DATABASE_URL (or DATABASE_URL) is set. */
  store?:CodeStore;
- /** Public https address of your doorbell route. Defaults to OPIKEY_DOORBELL_URL. Sent to OPIKey once, the first time Ring-back isn't set up. */
+ /** Public https address of your doorbell route. Defaults to OPIKEY_DOORBELL_URL. Sent to OPIKey once, the first time Leak protection isn't set up. */
  doorbellUrl?:string;
  /** Approved-computer session (from `opi login`, passed by `opi dev`). Defaults to OPI_DEVICE. Calls then skip the ring. */
  device?:string;
@@ -144,14 +144,14 @@ export class OpiKey{
  toString(){return 'OpiKey { key: [hidden] }';}
  toJSON(){return {baseUrl:this.baseUrl,key:'[hidden]'};}
  [Symbol.for('nodejs.util.inspect.custom')](){return this.toString();}
- /** How this client proves its calls: "device" (approved computer), "codes" (sandbox pack), "store" (Ring-back) or "key" (no code store: only calls that don't need a code work). */
+ /** How this client proves its calls: "device" (approved computer), "codes" (sandbox pack), "store" (Leak protection) or "key" (no code store: only calls that don't need a code work). */
  get mode():'device'|'codes'|'store'|'key'{return this.#device?'device':this.#codes?'codes':this.#store?'store':'key';}
  /** One-time codes left in a sandbox key's pack, or null. */
  get codesLeft(){return this.#codes?.length??null;}
 
  async #code():Promise<string>{
   if(this.#codes){const c=this.#codes.shift();if(!c)throw new OpiCodesExhaustedError('codes_exhausted',0,safeMessages['codes_exhausted']??'This sandbox key has no codes left.');return c;}
-  if(!this.#store)throw new OpiStoreError('store_missing',0,'This call needs Ring-back: set OPIKEY_DATABASE_URL (or pass { store }) so the SDK can write one-time codes, or run on an approved computer.');
+  if(!this.#store)throw new OpiStoreError('store_missing',0,'This call needs Leak protection: set OPIKEY_DATABASE_URL (or pass { store }) so the SDK can write one-time codes, or run on an approved computer.');
   const code=makeCode();const store=this.#store;
   try{await store.put([{hash:await hashCode(code),purpose:'call',expiresAt:new Date(Date.now()+CODE_TTL_MS)}]);}
   catch(error){if(error instanceof OpiError)throw error;throw new OpiStoreError('store_unavailable',0,'Couldn\'t write the one-time code, so the call was not sent.');}
@@ -160,7 +160,7 @@ export class OpiKey{
  }
  #headers(init:RequestInit){const h=new Headers(init.headers);h.delete('authorization');h.delete('opi-code');h.delete('opi-device');h.delete('opi-project');h.set('x-opi-client',`opikey-sdk/${SDK_VERSION}`);try{h.set('user-agent',`opikey-sdk/${SDK_VERSION}`);}catch{/* Not settable in some runtimes. */}
   if(this.#device){h.set('opi-device',this.#device);if(this.#project)h.set('opi-project',this.#project);}else h.set('authorization',`Bearer ${this.#key}`);return h;}
- /** Sends a request. Calls that need Ring-back get a fresh code; retries always use a new code and only happen when OPIKey says nothing was sent. */
+ /** Sends a request. Calls that need Leak protection get a fresh code; retries always use a new code and only happen when OPIKey says nothing was sent. */
  async #send(path:string,init:RequestInit={},options:SendOptions={}):Promise<Response>{
   let ring=!!options.ring&&!this.#device;
   for(let attempt=0;;attempt++){
@@ -185,7 +185,7 @@ export class OpiKey{
  #error(code:string,status:number,details:Details){
   if(code==='ringback_not_set_up'){
    const host=this.#doorbell?new URL(this.#doorbell).host:null;
-   return new OpiRingbackSetupError(code,status,host?`Ring-back isn't set up yet. Your doorbell (${host}) was sent to OPIKey: approve it in OPIKey → your project → OPI Key → Ring-back, then retry.`:'Ring-back isn\'t set up for this key, and OPIKEY_DOORBELL_URL isn\'t set, so the SDK couldn\'t send your doorbell to OPIKey.',details);}
+   return new OpiRingbackSetupError(code,status,host?`Leak protection isn't set up yet. Your doorbell (${host}) was sent to OPIKey: approve it in OPIKey → your project → OPI Key → Leak protection, then retry.`:'Leak protection isn\'t set up for this key, and OPIKEY_DOORBELL_URL isn\'t set, so the SDK couldn\'t send your doorbell to OPIKey.',details);}
   return typedError(code,status,details);}
  async #json<T>(path:string,init:RequestInit={},options:SendOptions={}):Promise<T>{return (await this.#request(path,init,options)).json() as Promise<T>;}
 
@@ -227,7 +227,7 @@ export class OpiKey{
  /** Gateway call returning the raw Response. Prefer `call()`. Any non-2xx response throws. */
  fetch(api:string,path:string,init:RequestInit={}){const m=(init.method??'GET').toUpperCase();return this.#request(apiPath(api,path),init,{ring:true,idempotent:SAFE_METHODS.has(m)});}
 
- /** This key's name, access, AI writes setting, Ring-back status and project. Never secret values. */
+ /** This key's name, access, AI writes setting, Leak protection status and project. Never secret values. */
  whoami():Promise<KeyInfo>{return this.#json<KeyInfo>('/api/public/v1/key');}
  /** Revoke this connection: an OPI Key revokes itself; an approved computer removes its own approval. */
  async revokeThisKey():Promise<void>{await this.#request('/api/public/v1/key/revoke',{method:'POST'});}
@@ -246,11 +246,11 @@ export class OpiKey{
   while(Date.now()<deadline){const remaining=deadline-Date.now();const result=await this.#json<{status:string}>('/api/public/approvals/'+encodeURIComponent(id),{signal:AbortSignal.timeout(Math.max(1,remaining))});if(result.status!=='pending')return result.status;await wait(Math.min(1000,Math.max(1,deadline-Date.now())));}
   throw new OpiTimeoutError('approval_timeout',0,'Approval wait timed out.');}
 
- // Ring-back
+ // Leak protection
  /** Send your doorbell's address to OPIKey. The owner then approves it in OPIKey. Defaults to OPIKEY_DOORBELL_URL. */
  async registerDoorbell(url?:string):Promise<{doorbell:Doorbell;reason?:string}>{const target=url?doorbellUrl(url):this.#doorbell;if(!target)throw new OpiDoorbellUrlError('doorbell_url_missing',0,'Set OPIKEY_DOORBELL_URL or pass the doorbell URL.');
   this.#registered=true;return this.#json('/api/public/v1/ringback/doorbells',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({url:target})});}
- /** Ring-back status and this key's doorbells. */
+ /** Leak protection status and this key's doorbells. */
  ringback():Promise<RingbackInfo>{return this.#json<RingbackInfo>('/api/public/v1/ringback');}
  /** Ask OPIKey to test your doorbell end to end: reached, signature accepted, code saved, code confirmed and crossed off. */
  testRingback():Promise<RingbackTest>{return this.#json<RingbackTest>('/api/public/v1/ringback/test',{method:'POST'});}
@@ -289,7 +289,7 @@ export class OpiKey{
   return {sessionId,messages};
  }
 
- /** Checks your Ring-back setup and says how to fix each problem. Never prints keys or codes. */
+ /** Checks your Leak protection setup and says how to fix each problem. Never prints keys or codes. */
  async doctor(options:{keysUrl?:string}={}):Promise<{ok:boolean;checks:DoctorCheck[]}>{
   const checks:DoctorCheck[]=[];const add=(name:string,ok:boolean,detail?:string,fix?:string)=>checks.push({name,ok,...(detail?{detail}:{}),...(fix?{fix}:{})});
   add('credentials',true,this.#device?'approved computer session':this.#codes?'sandbox key with codes':'OPI Key (value hidden)');
@@ -309,7 +309,7 @@ export class OpiKey{
   }
   try{const r=await globalThis.fetch(options.keysUrl??RING_KEYS_URL,{headers:{accept:'application/json'}});const data=await r.json() as {keys?:{crv?:string}[]};add('OPIKey signing keys',r.ok&&!!data.keys?.some(k=>k.crv==='Ed25519'));}
   catch{add('OPIKey signing keys',false,undefined,'Your server must be able to reach opikey.ai over HTTPS.');}
-  try{const info=await this.ringback();add('ring-back status',info.status==='working'||!!this.#device,info.status,info.status==='working'?undefined:info.status==='waiting'?'Approve the doorbell in OPIKey → OPI Key → Ring-back.':'Deploy your doorbell, then run opi ringback test.');}
+  try{const info=await this.ringback();add('ring-back status',info.status==='working'||!!this.#device,info.status,info.status==='working'?undefined:info.status==='waiting'?'Approve the doorbell in OPIKey → OPI Key → Leak protection.':'Deploy your doorbell, then run opi ringback test.');}
   catch(error){add('ring-back status',false,error instanceof OpiError?error.code:'unreachable',error instanceof OpiError?error.fix:undefined);}
   return {ok:checks.every(c=>c.ok),checks};
  }

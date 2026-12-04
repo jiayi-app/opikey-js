@@ -40,7 +40,7 @@ describe('which identity is used',()=>{
  it('uses this computer\'s approval first (no doorbell needed), and reports project and Ring-back',async()=>{const {io,out}=fixture(session());
   const calls=server(()=>Response.json({id:P1,name:'Shop',prefix:'opk_live_aaaa',access:'selected',apis:['openai'],ai_writes:'preview',expires_at:null,ringback:'working',project:{id:P1,name:'Shop'}}));
   expect(await cli(['whoami'],io,{OPI_KEY:'opk_live_env'})).toBe(0);expect(header(calls[0],'opi-device')).toBe(DEVICE);expect(header(calls[0],'opi-project')).toBe(P1);expect(header(calls[0],'authorization')).toBeNull();
-  expect(out).toEqual(['Shop\topk_live_aaaa…','from\tthis computer (CLI on MacBook)','APIs\topenai','Ring-back\tworking','AI writes\tpreview','expires\tnever']);});
+  expect(out).toEqual(['Shop\topk_live_aaaa…','from\tthis computer (CLI on MacBook)','APIs\topenai','Leak protection\tworking','AI writes\tpreview','expires\tnever']);});
  it('falls back to OPI_KEY when this computer isn\'t approved',async()=>{const {io}=fixture();const calls=server(()=>Response.json({secrets:[]}));await cli(['apis'],io,{OPI_KEY:'opk_live_env'});expect(header(calls[0],'authorization')).toBe('Bearer opk_live_env');});
  it('ignores a key saved by an older CLI and says how to fix it',async()=>{const {io,err}=fixture('opk_live_'+'b'.repeat(64));const calls=server(()=>Response.json({}));expect(await cli(['usage'],io,{})).toBe(64);expect(calls).toHaveLength(0);expect(err.join('\n')).toContain('older version of the CLI');});
  it('--project and OPI_PROJECT pick among approved projects; unknown ones are refused',async()=>{const {io,err}=fixture(session({projects:[{id:P1,name:'Shop'},{id:P2,name:'Blog'}]}));const calls=server(()=>Response.json({secrets:[]}));

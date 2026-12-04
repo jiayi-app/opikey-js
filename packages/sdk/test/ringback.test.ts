@@ -146,3 +146,13 @@ describe('doctor',()=>{
  it('flags a missing store and doorbell address with fixes',async()=>{vi.stubEnv('OPIKEY_DATABASE_URL','');vi.stubEnv('DATABASE_URL','');server(()=>Response.json({status:'not_set_up',doorbells:[]}));const r=await new OpiKey({key:'k'}).doctor();
   expect(r.checks.find(c=>c.name==='code store')?.fix).toContain('OPIKEY_DATABASE_URL');expect(r.checks.find(c=>c.name==='doorbell address')?.fix).toContain('OPIKEY_DOORBELL_URL');});
 });
+
+describe('database address',()=>{
+ it('is found under the names hosting platforms use, OPIKEY_DATABASE_URL first',()=>{
+  for(const n of ['OPIKEY_DATABASE_URL','DATABASE_URL','POSTGRES_URL','SUPABASE_DB_URL'])vi.stubEnv(n,'');expect(databaseUrl()).toBe('');
+  vi.stubEnv('SUPABASE_DB_URL','postgres://a@db.example.com/x');expect(databaseUrl()).toBe('postgres://a@db.example.com/x');
+  vi.stubEnv('POSTGRES_URL','postgres://b@db.example.com/x');expect(databaseUrl()).toBe('postgres://b@db.example.com/x');
+  vi.stubEnv('DATABASE_URL','postgres://c@db.example.com/x');expect(databaseUrl()).toBe('postgres://c@db.example.com/x');
+  vi.stubEnv('OPIKEY_DATABASE_URL','postgres://d@db.example.com/x');expect(databaseUrl()).toBe('postgres://d@db.example.com/x');
+ });
+});

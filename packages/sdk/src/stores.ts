@@ -51,8 +51,10 @@ type Query=(text:string,params:unknown[])=>Promise<QueryResult>;
 type SqlClient={unsafe:(text:string,params:never[])=>PromiseLike<unknown>};
 type Env=Record<string,string|undefined>;
 const env=():Env=>(globalThis as {process?:{env?:Env}}).process?.env??(()=>{try{return (globalThis as {Deno?:{env?:{toObject?:()=>Env}}}).Deno?.env?.toObject?.()??{};}catch{return {};}})();
-/** The database address the SDK uses when you don't pass one: OPIKEY_DATABASE_URL, then DATABASE_URL. */
-export function databaseUrl(){const e=env();return e['OPIKEY_DATABASE_URL']||e['DATABASE_URL']||'';}
+/** Names hosting platforms use for the app's own database address, in the order the SDK checks them. */
+export const DATABASE_URL_NAMES=['OPIKEY_DATABASE_URL','DATABASE_URL','POSTGRES_URL','SUPABASE_DB_URL'] as const;
+/** The app's database address: the first of DATABASE_URL_NAMES that is set (OPIKEY_DATABASE_URL wins). The SDK only reads it. */
+export function databaseUrl(){const e=env();for(const name of DATABASE_URL_NAMES)if(e[name])return e[name]!;return '';}
 async function loadPostgres(url:string):Promise<Query>{
  // postgres.js is an optional peer dependency: `npm install postgres` (Deno: imported as npm:postgres).
  let mod:{default?:unknown}|undefined;

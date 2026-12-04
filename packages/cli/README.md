@@ -1,17 +1,17 @@
 # @opikey/cli
 
-The command line for OPIKey: one OPIKey for every key. Approve this computer, add Ring-back to your app, ask any API in plain language, make exact calls and move your API keys into your Vault. Node 20+.
+The command line for OPIKey: one OPIKey for every key. Approve this computer, add Leak protection to your app, ask any API in plain language, make exact calls and move your API keys into your Vault. Node 20+.
 
 ```bash
 npm install --global @opikey/cli
 opi login              # approve this computer for your projects (browser + authenticator)
-opi init               # in your app's folder: add the Ring-back doorbell, code list and client
+opi init               # in your app's folder: add the Leak protection doorbell, code list and client
 opi "what APIs can I use?"
 ```
 
 The binary is `opi`, also available as `opikey`. Every command also works with `npx -y @opikey/cli@latest …`.
 
-## Ring-back in one paragraph
+## Leak protection in one paragraph
 
 Every call to OPIKey carries a fresh one-time code that your app writes to its own code list. Before answering, OPIKey rings your app's doorbell to confirm the code; only then does the answer come back. A stolen OPI Key can't put codes on your list, so it does nothing, and OPIKey pauses it and emails you. Approved computers (this CLI, `opi dev`, local MCP) skip the ring because the computer itself was approved with your authenticator.
 
@@ -20,11 +20,11 @@ Every call to OPIKey carries a fresh one-time code that your app writes to its o
 - `opi login` opens your browser with the code filled in. Check the code, choose which projects this computer may use, and approve with your authenticator. **No new OPI Key is created**, so it doesn't use up a key on your plan. The approval is saved in your OS keychain and never printed. If the keychain is unavailable, the CLI warns and uses `~/.config/opikey/credentials` with mode 0600.
 - `opi project [NAME]` lists this computer's projects or sets the default. Any command also takes `--project NAME` (or `OPI_PROJECT`).
 - `opi logout` removes this computer's approval. `opi devices` lists approved computers; `opi devices remove ID` removes one.
-- `opi whoami` shows the project, where the identity comes from, its APIs and its Ring-back status.
+- `opi whoami` shows the project, where the identity comes from, its APIs and its Leak protection status.
 
-If this computer isn't approved, the CLI falls back to `OPI_KEY` (the older `OPIKEY_KEY` and `OPIKEY` also work). Under Ring-back an OPI Key alone can read settings and usage but can't make calls, because the CLI has no doorbell. Keys are never read from an argument.
+If this computer isn't approved, the CLI falls back to `OPI_KEY` (the older `OPIKEY_KEY` and `OPIKEY` also work). Under Leak protection an OPI Key alone can read settings and usage but can't make calls, because the CLI has no doorbell. Keys are never read from an argument.
 
-## Add Ring-back to your app: `opi init`
+## Add Leak protection to your app: `opi init`
 
 Run it in your app's folder. It works out the stack and adds, without overwriting anything:
 
@@ -37,7 +37,7 @@ Run it in your app's folder. It works out the stack and adds, without overwritin
 
 The code list is a table in your own Postgres database, reached with `OPIKEY_DATABASE_URL` (its connection string). It installs `@opikey/sdk` and the `postgres` driver with your package manager, lists the places where your code reads provider keys from env (switch those to `opi.call(...)`), and prints the doorbell URL to set as `OPIKEY_DOORBELL_URL`, next to `OPIKEY_DATABASE_URL`. `--dry-run` writes nothing; `--json` prints the plan for agents; `--yes` also imports the API keys in your `.env` files; `--no-install` skips the package install. It never touches `.env` values.
 
-Then deploy and make one call from your app: the doorbell is sent to OPIKey, you approve it in OPIKey → your project → OPI Key → Ring-back, and calls work from then on.
+Then deploy and make one call from your app: the doorbell is sent to OPIKey, you approve it in OPIKey → your project → OPI Key → Leak protection, and calls work from then on.
 
 ```bash
 opi ringback            # status: not set up, waiting for your approval, working, not answering, paused
@@ -94,7 +94,7 @@ Importing doesn't un-leak a key: rotate any key that was ever committed, shared 
 
 ## New in 0.8 (breaking)
 
-- **Ring-back.** `opi init`, `opi ringback`, `opi dev`, `opi devices`, `opi project`, `opi mcp` and `opi prompt`.
+- **Leak protection.** `opi init`, `opi ringback`, `opi dev`, `opi devices`, `opi project`, `opi mcp` and `opi prompt`.
 - **`opi login` approves this computer for projects instead of creating an OPI Key.** Run it again after upgrading; a key saved by an older CLI is ignored.
 - AI Firewall is gone: `opi usage` shows API calls and AI mode; blocks come from AI mode's safety check.
 - Removed: `opi credits` (use `opi usage`). `opi run` is replaced by `opi dev`.

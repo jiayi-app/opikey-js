@@ -2,7 +2,7 @@
 
 The SDK for OPIKey: one OPIKey for every key. Call any API in your Vault with one OPI Key, in plain language with AI mode or with exact calls. The real API keys never reach your code.
 
-**Ring-back** makes the key two-factor: every call carries a fresh one-time code that your app writes to its own code list first. Before OPIKey answers, it rings your app's doorbell to confirm the code. A stolen OPI Key has no way to put codes on your list, so it does nothing, and OPIKey pauses it and emails you.
+**Leak protection** makes the key two-factor: every call carries a fresh one-time code that your app writes to its own code list first. Before OPIKey answers, it rings your app's doorbell to confirm the code. A stolen OPI Key has no way to put codes on your list, so it does nothing, and OPIKey pauses it and emails you.
 
 No telemetry. Node 20+, Deno (edge functions), Bun and Cloudflare Workers. The code list lives in any Postgres database you already have, reached by its connection URL; the only extra package is the `postgres` driver.
 
@@ -52,7 +52,7 @@ Deno.serve(createDoorbell({ store: postgresStore({ sql }) }));
 
 On plain Node you can skip the wiring: `createDoorbell()` and `new OpiKey()` use `OPIKEY_DATABASE_URL` (or `DATABASE_URL`) on their own. Express: `app.post('/opikey-doorbell', express.raw({ type: '*/*' }), doorbellExpress(createDoorbell({ store })))`, mounted before `express.json()` so the signed body arrives unchanged. Already using node-postgres? `postgresStore({ query: (text, params) => pool.query(text, params) })`.
 
-**3. Deploy, set `OPIKEY_DOORBELL_URL`** to the doorbell's public https address, and make a call. The first call sends your doorbell to OPIKey and throws `OpiRingbackSetupError`; approve the doorbell in OPIKey → your project → OPI Key → Ring-back, and calls work from then on. `opi ringback test` checks it end to end.
+**3. Deploy, set `OPIKEY_DOORBELL_URL`** to the doorbell's public https address, and make a call. The first call sends your doorbell to OPIKey and throws `OpiRingbackSetupError`; approve the doorbell in OPIKey → your project → OPI Key → Leak protection, and calls work from then on. `opi ringback test` checks it end to end.
 
 ```ts
 const { response } = await opi.call('stripe', 'GET', '/v1/balance');
@@ -121,7 +121,7 @@ const child = new OpiKey({ key, codes }); // one code per call; OpiCodesExhauste
 
 The codes are written to your code list, so OPIKey rings your doorbell for each sandbox call. Sandbox keys are read-only unless you pass `writes: true`, and last at most 24 hours.
 
-## Ring-back helpers
+## Leak protection helpers
 
 ```ts
 await opi.ringback();         // { status: 'working' | 'waiting' | …, doorbells: [...] }
@@ -142,12 +142,12 @@ await opi.revokeThisKey();
 
 ## Errors
 
-Every error extends `OpiError` (also exported as `OpiKeyError`), with a safe `code`, HTTP `status`, `details` (numbers and short identifiers only) and, for Ring-back errors, a plain `fix` and a `docs` link.
+Every error extends `OpiError` (also exported as `OpiKeyError`), with a safe `code`, HTTP `status`, `details` (numbers and short identifiers only) and, for Leak protection errors, a plain `fix` and a `docs` link.
 
 | Error | Codes | What to do |
 |---|---|---|
 | `OpiRingbackSetupError` | `ringback_not_set_up` | Deploy the doorbell, set `OPIKEY_DOORBELL_URL`, approve the doorbell in OPIKey |
-| `OpiRingbackWaitingError` | `ringback_waiting` | Approve the doorbell in OPIKey → OPI Key → Ring-back |
+| `OpiRingbackWaitingError` | `ringback_waiting` | Approve the doorbell in OPIKey → OPI Key → Leak protection |
 | `OpiCodeError` | `code_missing`, `code_invalid`, `code_expired`, `code_reused` | Nothing was sent; retry (the SDK makes a new code) |
 | `OpiRingbackRejectedError` | `ringback_rejected` | Your doorbell didn't know the code and the key was paused. Check `opi ringback test`, or rotate the key |
 | `OpiDoorbellUnreachableError` | `doorbell_unreachable` | Nothing was sent or charged. Check the app is deployed |
@@ -166,8 +166,8 @@ Never log native fetch errors, request or response bodies, keys or codes. Base U
 
 ## New in 0.6 (breaking)
 
-- **Ring-back.** Calls that reach a provider (`call`, `fetch`, `batch`, `ai`, `sandboxKey`) need a code store or an approved-computer session. With only an OPI Key (and no `OPIKEY_DATABASE_URL`) they throw `store_missing` before sending anything.
-- New: `createDoorbell`, `doorbellExpress`, `postgresStore` (any Postgres, by connection URL), `databaseUrl`, `memoryStore`, `OPIKEY_CODES_SQL`, `batch`, `sandboxKey`, `ringback`, `testRingback`, `registerDoorbell`, `doctor`, `devices`, `removeDevice`, `mcp`, and the Ring-back error classes.
+- **Leak protection.** Calls that reach a provider (`call`, `fetch`, `batch`, `ai`, `sandboxKey`) need a code store or an approved-computer session. With only an OPI Key (and no `OPIKEY_DATABASE_URL`) they throw `store_missing` before sending anything.
+- New: `createDoorbell`, `doorbellExpress`, `postgresStore` (any Postgres, by connection URL), `databaseUrl`, `memoryStore`, `OPIKEY_CODES_SQL`, `batch`, `sandboxKey`, `ringback`, `testRingback`, `registerDoorbell`, `doctor`, `devices`, `removeDevice`, `mcp`, and the Leak protection error classes.
 - `call(api, method, path, body)` short form; `CallResult.ringback`.
 - AI Firewall is gone: `check` is `{ verdict, reason, safety }`, `usage().breakdown_usd` is `{ api_calls, ai_mode }`, and `whoami()` has `ringback` and `project` instead of `firewall_level`.
 - Removed: `credits()`, the `*_credits` fields and `creditsCharged`. Use dollars (`costUsd`, `usage()`).

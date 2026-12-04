@@ -1,4 +1,4 @@
-/** `opi init`: adds Ring-back to an app. Pure planning here (no file or network access); core.ts writes the files. */
+/** `opi init`: adds Leak protection to an app. Pure planning here (no file or network access); core.ts writes the files. */
 import {OPIKEY_CODES_SQL} from '@opikey/sdk';
 import {looksLikeProviderSecret} from './envfile.js';
 
@@ -80,7 +80,7 @@ export function planInit(p:Project,options:{timestamp:string}):InitPlan{
   notes.push(stack==='cloudflare'?'Cloudflare Workers detected: the doorbell needs a Postgres code list reachable from the Worker.':'Couldn\'t tell which framework this app uses, so only the SQL was added.');
  }
  if(stack!=='edge-functions'){if(!d['@opikey/sdk'])install.push(`@opikey/sdk@${SDK_RANGE}`);if(!d['postgres'])install.push('postgres');}
- steps.push('Your app\'s first call sends the doorbell to OPIKey: approve it in OPIKey → your project → OPI Key → Ring-back','opi ringback test');
+ steps.push('Your app\'s first call sends the doorbell to OPIKey: approve it in OPIKey → your project → OPI Key → Leak protection','opi ringback test');
  return {stack,store,files,install,doorbellUrl,env,steps,notes};
 }
 

@@ -24,14 +24,14 @@ const HELP=`OPIKey CLI: one OPIKey for every key. Commands work as \`opi\` or \`
 
   opi login [--project NAME]       approve this computer for your projects (in your browser, with your authenticator)
   opi logout                       remove this computer's approval
-  opi whoami                       which project this computer acts as, and its Ring-back status
+  opi whoami                       which project this computer acts as, and its Leak protection status
   opi project [NAME|ID]            list this computer's projects, or choose the default one
 
   opi init [--dry-run] [--json] [--yes] [--no-install]
-                                   add Ring-back to the app in this folder: the doorbell route, the code list (opikey_codes)
+                                   add Leak protection to the app in this folder: the doorbell route, the code list (opikey_codes)
                                    and the OPIKey client. --yes also imports the API keys in your .env files
   opi ringback [status|test|register URL]
-                                   check Ring-back, test the doorbell end to end, or send a doorbell address to OPIKey
+                                   check Leak protection, test the doorbell end to end, or send a doorbell address to OPIKey
   opi dev -- COMMAND [ARGS]        run your app on this computer as an approved computer (no doorbell needed locally)
 
   opi "PLAIN-LANGUAGE REQUEST"     AI mode: OPIKey checks the plan, makes the API calls and prints the result
@@ -49,7 +49,7 @@ const HELP=`OPIKey CLI: one OPIKey for every key. Commands work as \`opi\` or \`
   opi prompt                       print the setup prompt for AI coding agents
   opi usage                        this month's usage in dollars
 
-Every call carries a one-time code that your app confirms (Ring-back), or comes from an approved computer.
+Every call carries a one-time code that your app confirms (Leak protection), or comes from an approved computer.
 On this computer the CLI uses the approval from opi login; otherwise OPI_KEY. Keys are never read from arguments.`;
 
 /** Value after a flag, or undefined. A flag never consumes another flag or anything after "--". */
@@ -241,11 +241,11 @@ export async function cli(args:string[],io:CliIO,environment:Record<string,strin
    for(const r of imported)io.out(`imported\t${r.name}\t${r.service??'secret'}`);
    for(const r of notImported)io.out(`skipped\t${r.name}\t${r.reason==='exists'?'already in your Vault (use --replace to overwrite)':r.reason}`);
    for(const r of removed)io.err(`Removed ${r.names.length} line${r.names.length===1?'':'s'} from ${r.file}: ${r.names.join(', ')}`);
-   if(!argv.includes('--remove'))io.err(`\nNext:\n  1. Add Ring-back and switch your code to opi.call(...): opi init\n  2. After a test call through OPIKey works: opi import --yes --remove\n  3. Rotate any key that was ever committed, shared or put in a frontend variable. Moving it doesn't un-leak it.`);}
+   if(!argv.includes('--remove'))io.err(`\nNext:\n  1. Add Leak protection and switch your code to opi.call(...): opi init\n  2. After a test call through OPIKey works: opi import --yes --remove\n  3. Rotate any key that was ever committed, shared or put in a frontend variable. Moving it doesn't un-leak it.`);}
   return notImported.some(r=>r.reason!=='exists')||conflicts.length?1:0;
  }
 
- /** Add Ring-back to the app in this folder. Never overwrites a file and never touches .env values. */
+ /** Add Leak protection to the app in this folder. Never overwrites a file and never touches .env values. */
  async function init():Promise<number>{
   const files=io.files;if(!files)throw new UsageError('opi init is not available in this environment.');
   const json=args.includes('--json');const dryRun=args.includes('--dry-run');
@@ -272,7 +272,7 @@ export async function cli(args:string[],io:CliIO,environment:Record<string,strin
   const {keys}=await discover(undefined,false).catch(()=>({keys:[] as {name:string}[]}));
   if(json)io.out(JSON.stringify({stack:plan.stack,store:plan.store,files:results,install:plan.install,installed,doorbell_url:plan.doorbellUrl,env:plan.env,switch:reads,env_keys:keys.map(k=>k.name),steps:plan.steps,notes:plan.notes,dry_run:dryRun}));
   else{
-   io.err(`Ring-back setup for ${plan.stack==='unknown'?'this app':plan.stack==='edge-functions'?'edge functions':plan.stack}${dryRun?' (dry run: nothing written)':''}:`);
+   io.err(`Leak protection setup for ${plan.stack==='unknown'?'this app':plan.stack==='edge-functions'?'edge functions':plan.stack}${dryRun?' (dry run: nothing written)':''}:`);
    for(const r of results)io.err(`  ${r.status==='exists'?'kept   ':r.status==='would_write'?'would write':r.status==='appended'?'updated':'wrote  '}\t${r.path}${r.status==='exists'?' (already there, left alone)':''}`);
    if(plan.install.length)io.err(`  ${installed===null?'install':'installed'}\t${plan.install.join(' ')}${installed!==null&&installed!==0?' (failed: install it yourself)':''}`);
    for(const note of plan.notes)io.err(`  note\t${note}`);
@@ -287,16 +287,16 @@ export async function cli(args:string[],io:CliIO,environment:Record<string,strin
 
  async function ringback():Promise<number>{
   const sub=args[1]??'status';const {opi,project}=await client();
-  if(sub==='status'){const r=await opi.ringback();io.out(`Ring-back\t${RINGBACK_LABEL[r.status]??r.status}${project?`\t(${project.name})`:''}`);
+  if(sub==='status'){const r=await opi.ringback();io.out(`Leak protection\t${RINGBACK_LABEL[r.status]??r.status}${project?`\t(${project.name})`:''}`);
    for(const d of r.doorbells)io.out(`  ${d.status}\t${d.url}${d.last_ring_at?`\tlast ring ${d.last_ring_at}`:''}${typeof d.ring_ms_avg==='number'?` · ${Math.round(d.ring_ms_avg)} ms`:''}${d.last_check_error?`\t${d.last_check_error}`:''}`);
    if(typeof r.devices==='number')io.out(`Approved computers\t${r.devices}`);
-   if(r.status==='waiting')io.err('Approve the doorbell in OPIKey → your project → OPI Key → Ring-back.');
+   if(r.status==='waiting')io.err('Approve the doorbell in OPIKey → your project → OPI Key → Leak protection.');
    if(r.status==='not_set_up')io.err('Run opi init in your app\'s folder, deploy, then approve the doorbell in OPIKey.');
    return r.status==='working'?0:1;}
   if(sub==='test'){const r=await opi.testRingback();for(const s of r.steps){io.out(`${s.ok?'✓':'✗'} ${STEP_LABEL[s.step]??s.step}${s.error?` (${s.error})`:''}`);if(!s.ok&&s.error){const fix=new OpiError(s.error,0).fix;if(fix)io.err(`  Fix: ${fix}`);}}
    if(!r.steps.length)io.err('No doorbell to test yet. Run opi init, deploy, and make one call from your app.');return r.ok?0:1;}
   if(sub==='register'){const url=args[2];if(!url||url.startsWith('--'))throw new UsageError('opi ringback register https://your-app.example.com/opikey-doorbell');const r=await opi.registerDoorbell(url);
-   io.out(`${r.doorbell.status}\t${r.doorbell.url}`);if(r.doorbell.status==='pending')io.err('Now approve it in OPIKey → your project → OPI Key → Ring-back.');else if(r.reason)io.err(r.reason);return r.doorbell.status==='failing'?1:0;}
+   io.out(`${r.doorbell.status}\t${r.doorbell.url}`);if(r.doorbell.status==='pending')io.err('Now approve it in OPIKey → your project → OPI Key → Leak protection.');else if(r.reason)io.err(r.reason);return r.doorbell.status==='failing'?1:0;}
   throw new UsageError('opi ringback [status|test|register URL]');
  }
 
@@ -362,7 +362,7 @@ export async function cli(args:string[],io:CliIO,environment:Record<string,strin
 
   if(command==='whoami'){const {opi,source}=await client();const k=await opi.whoami();
    io.out(`${k.project?.name??k.name}\t${k.prefix}…`);io.out(`from\t${source}`);io.out(`APIs\t${k.access==='all'?'all APIs in your Vault':k.apis.join(', ')||'none yet'}`);
-   if(k.ringback)io.out(`Ring-back\t${RINGBACK_LABEL[k.ringback]??k.ringback}`);io.out(`AI writes\t${k.ai_writes}`);io.out(`expires\t${k.expires_at??'never'}`);return 0;}
+   if(k.ringback)io.out(`Leak protection\t${RINGBACK_LABEL[k.ringback]??k.ringback}`);io.out(`AI writes\t${k.ai_writes}`);io.out(`expires\t${k.expires_at??'never'}`);return 0;}
 
   if(command==='apis'||command==='vault'){const {opi}=await client();const list=await opi.listSecrets();if(!list.length)io.err('This project can\'t use any APIs yet. Add APIs to your Vault, or choose them on the project\'s page.');for(const s of list)io.out(`${s.name}\t${s.service}\t${s.environment}${s.gateway_ready?'':'\t(no base URL yet: add one in the Vault to call it through the gateway)'}`);return 0;}
 

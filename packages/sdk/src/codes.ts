@@ -1,4 +1,4 @@
-/** One-time codes for Ring-back. Uses only Web Crypto, so it runs in Node 20+, Deno, Bun and Cloudflare Workers. */
+/** One-time codes for Leak protection. Uses only Web Crypto, so it runs in Node 20+, Deno, Bun and Cloudflare Workers. */
 
 /** A code: "opc_" + 43 base64url characters (32 random bytes). */
 export const CODE_PATTERN=/^opc_[A-Za-z0-9_-]{43}$/;
