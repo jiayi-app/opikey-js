@@ -31,7 +31,6 @@ If this computer isn't approved, the CLI falls back to `OPI_KEY` (the older `OPI
 | `opi import [FILE] [--dry-run] [--json] [--yes] [--remove] [--replace] [--all]` | Brings the API keys in your `.env` files into your Vault. See below. |
 | `opi mcp [--config]` | MCP bridge (stdio) for Claude Desktop, Cursor and Claude Code, using this computer's approval. `--config` prints the client config; Claude Code: `claude mcp add opikey -- npx -y @opikey/cli@latest mcp`. |
 | `opi skill install --agent claude-code\|codex\|openclaw\|hermes\|agents` | Teaches an AI agent to use OPIKey. `opi skill show` prints the skill. |
-| `opi prompt` | Prints the getting-started instructions for AI coding agents. |
 
 **Previews before risky writes.** When AI mode wants to delete, send to many people, pay or change permissions, it shows the planned calls first. On a terminal it asks you to type `yes`; without one it prints the confirm id and exits 2. Run the same request again with `--confirm ID` (works once, within 15 minutes).
 
@@ -60,7 +59,7 @@ Importing doesn't un-leak a key: rotate any key that was ever committed, shared 
 
 ## New in 0.8 (breaking)
 
-- **`opi login` approves this computer for your OPI keys instead of creating a new key.** Run it again after upgrading; a key saved by an older CLI is ignored. New: `opi key`, `opi devices`, `opi mcp`, `opi prompt`.
+- **`opi login` approves this computer for your OPI keys instead of creating a new key.** Run it again after upgrading; a key saved by an older CLI is ignored. New: `opi key`, `opi devices`, `opi mcp`.
 - AI Firewall is gone: `opi usage` shows API calls and AI mode; blocks come from AI mode's safety check.
-- Removed: `opi credits` (use `opi usage`) and `opi run` (set `OPI_KEY` for your app instead).
+- Removed: `opi credits` (use `opi usage`), `opi run` (set `OPI_KEY` for your app instead) and `opi prompt` (no setup prompt: create an OPI key and add it to your app as `OPI_KEY`).
 - Requires `@opikey/sdk` 0.6.

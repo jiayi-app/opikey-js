@@ -38,7 +38,6 @@ const HELP=`OPIKey CLI: one key for every key. Commands work as \`opi\` or \`opi
   opi mcp [--config]               MCP bridge for Claude Desktop, Cursor and Claude Code (uses this computer's approval)
   opi skill install --agent claude-code|codex|openclaw|hermes|agents
   opi skill show                   print the OPIKey skill file
-  opi prompt                       print the setup prompt for AI coding agents
   opi usage                        this month's usage in dollars
 
 On this computer the CLI uses the approval from opi login; otherwise OPI_KEY. Keys are never read from arguments.`;
@@ -48,10 +47,11 @@ function flag(args:string[],name:string){const end=args.indexOf('--');const i=ar
 class UsageError extends Error{}
 /** Kept in step with package.json by a test. */
 export const VERSION='0.8.0';
-const COMMANDS=new Set(['login','logout','whoami','key','project','projects','apis','vault','import','devices','mcp','skill','prompt','ai','call','usage','help','--help','-h','version','--version','-v']);
+const COMMANDS=new Set(['login','logout','whoami','key','project','projects','apis','vault','import','devices','mcp','skill','ai','call','usage','help','--help','-h','version','--version','-v']);
 /** Commands that were removed with the features they used. */
 const REMOVED:Record<string,[string,string]>={
  run:['0.7','OPIKey no longer hands secret values to programs. Set OPI_KEY for your app and call APIs through @opikey/sdk.'],
+ prompt:['0.8','Setup prompts were removed. Create an OPI key at https://opikey.ai, add it to your app as the secret OPI_KEY, and use @opikey/sdk.'],
  init:['0.8','Leak protection was removed: there is nothing to set up. Install @opikey/sdk, set OPI_KEY on your server and use opi.call(...).'],
  ringback:['0.8','Leak protection was removed.'],dev:['0.8','Leak protection was removed: run your app normally with OPI_KEY set on the server.'],
  credits:['0.8','Use opi usage.'],
@@ -285,7 +285,6 @@ Next:
   if(command==='devices')return await devices();
   if(command==='mcp')return await mcp();
   if(command==='skill')return await skill();
-  if(command==='prompt'){const r=await checkResponse(await send(base+'/get-started.md',{redirect:'manual'}));io.out(await r.text());return 0;}
 
   if(command==='whoami'){const {opi,source}=await client();const k=await opi.whoami();
    io.out(`${k.project?.name??k.name}\t${k.prefix}…`);io.out(`from\t${source}`);io.out(`APIs\t${k.access==='all'?'all APIs in your Vault':k.apis.join(', ')||'none yet'}`);

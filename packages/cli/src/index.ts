@@ -24,6 +24,6 @@ io.run=(command,args,env)=>new Promise(resolve=>{const child=spawn(command,args,
 io.lines=()=>createInterface({input:process.stdin,crlfDelay:Infinity});
 const argv=process.argv.slice(2);
 // Requests that can take a while stop cleanly on Ctrl+C. opi mcp handles its own lifetime.
-const LOCAL=new Set(['login','logout','whoami','key','project','projects','apis','vault','import','devices','mcp','skill','prompt','usage','help','--help','-h','version','--version','-v']);
+const LOCAL=new Set(['login','logout','whoami','key','project','projects','apis','vault','import','devices','mcp','skill','usage','help','--help','-h','version','--version','-v']);
 if(argv[0]!==undefined&&!LOCAL.has(argv[0])){const controller=new AbortController();io.signal=controller.signal;process.once('SIGINT',()=>controller.abort());process.once('SIGTERM',()=>controller.abort());}
 try{process.exitCode=await cli(argv,io,process.env);}catch{if(io.signal?.aborted){process.exitCode=130;}else{io.err('OPI command failed. Check this computer\'s approval (opi whoami) and your connection.');process.exitCode=1;}}

@@ -10,7 +10,7 @@ The user keeps their API keys in their OPIKey Vault. On this computer you call A
 - Plain-language request (OPIKey checks the plan, then makes the calls): `opi "send a test email to me with Resend"`
 - Exact call: `opi call <api> <METHOD> <path> --data '<json>'`
 - Usage this month: `opi usage`
-- Add OPIKey to an app: install `@opikey/sdk`, set OPI_KEY as a server-side secret, and call `opi.call(...)` on the server instead of using provider keys. Details: https://opikey.ai/get-started.md
+- Add OPIKey to an app: install `@opikey/sdk`, set OPI_KEY as a server-side secret, and call `opi.call(...)` on the server instead of using provider keys. Details: https://opikey.ai/docs
 - Discover local API key names without exposing values: `npx -y @opikey/cli@latest import --dry-run --json`
 
 If a request comes back needing confirmation, show the planned calls to the user and only run it again with `--confirm <id>` after the user agrees. If a request needs approval, tell the user to approve it in OPIKey and continue only after they say so. If the CLI says this computer isn't approved, ask the user to run `opi login`.
