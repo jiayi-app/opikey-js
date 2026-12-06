@@ -1,7 +1,7 @@
 {
   "name": "@opikey/sdk",
-  "version": "0.6.0",
-  "description": "OPIKey SDK: one key for every key. Call any API in your Vault with one OPI Key, with exact calls or in plain language (AI mode). The real API keys never reach your code.",
+  "version": "0.7.0",
+  "description": "OPIKey SDK: one OPI key for every API key. Call any API key in your OPIKey account through one OPI key. The real API keys never reach your code.",
   "keywords": [
     "opikey",
     "api-keys",

@@ -1,7 +1,7 @@
 {
   "name": "@opikey/cli",
-  "version": "0.8.0",
-  "description": "OPIKey CLI: one key for every key. Approve this computer, make AI mode and exact API calls, and move your .env keys into your Vault.",
+  "version": "0.9.0",
+  "description": "OPIKey CLI: one OPI key for every API key. Save your OPI key, connect Claude Code or Cursor through MCP, and make calls through OPIKey.",
   "keywords": [
     "opikey",
     "cli",
@@ -38,7 +38,7 @@
     "test": "vitest run --config vitest.config.ts"
   },
   "dependencies": {
-    "@opikey/sdk": "^0.6.0",
+    "@opikey/sdk": "^0.7.0",
     "@napi-rs/keyring": "2.1.2"
   },
   "devDependencies": {

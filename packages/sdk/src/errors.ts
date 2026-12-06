@@ -3,9 +3,9 @@ export type Details=Record<string,string|number|boolean|null>;
 
 /** What to do about each error, kept in the SDK so messages never depend on response text. */
 const FIXES:Record<string,{fix:string;docs?:string}>={
- key_paused:{fix:'Resume the key in OPIKey → OPI Keys → this key.'},
- device_not_approved:{fix:'Approve this computer for this OPI key: opi login.'},
- device_invalid:{fix:'This computer\'s approval has expired or was removed. Run opi login.'},
+ no_access:{fix:'Give this OPI key access to that API key in OPIKey → OPI keys.'},
+ api_key_not_found:{fix:'Use the exact name shown in OPIKey → API keys.'},
+ insufficient_balance:{fix:'Add funds in OPIKey → Billing.'},
 };
 
 export class OpiError extends Error{
@@ -51,15 +51,16 @@ export const OpiKeyError=OpiError;export type OpiKeyError=OpiError;
 export const InsufficientCreditsError=OpiInsufficientCreditsError;export type InsufficientCreditsError=OpiInsufficientCreditsError;
 
 export const safeMessages:Record<string,string>={
- invalid_key:'OPI Key is invalid or revoked.',missing_key:'An OPI Key is required.',forbidden:'Access denied.',mode_disabled:'This connection mode is disabled for this key.',
- encryption_unavailable:'Encryption is temporarily unavailable.',insufficient_credits:'Not enough OPIKey balance.',insufficient_balance:'Not enough OPIKey balance.',
- budget_exhausted:'This OPI Key has used its spend limit.',calls_exhausted:'This OPI Key has used its call limit.',call_limit_reached:'This OPI Key has reached its call limit.',
- key_paused:'This OPI Key is paused.',key_expired:'This OPI Key has expired.',rate_limited:'Too many requests. Try again shortly.',not_found:'Not found.',
- browser_origin_blocked:'OPI Keys can\'t be used from browser code. Call OPIKey from your server or agent.',
- confirmation_invalid:'This confirmation is unknown, already used, expired or for a different input.',feature_paused:'This feature is paused.',
- ai_mode_unavailable:'AI mode is temporarily unavailable. Nothing was charged.',vault_write_not_allowed:'This connection can\'t add APIs to the Vault. Use an approved computer (opi login).',vault_replace_not_allowed:'Apps can add keys to the Vault but can\'t replace them.',invalid_request:'The request is not valid.',
- device_not_approved:'This computer isn\'t approved for this OPI key.',device_invalid:'This computer\'s approval is no longer valid.',
-
+ missing_key:'An OPI key is required.',invalid_key:'This OPI key is unknown.',key_revoked:'This OPI key has been revoked.',key_expired:'This OPI key has expired.',
+ missing_api_key:'Use /v1/<api-key-name>/<path>.',invalid_api_key:'The API key name is not valid.',api_key_not_found:'No API key with that name.',api_key_expired:'This API key has expired.',
+ no_access:'This OPI key is not allowed to use that API key.',forbidden:'Access denied.',rate_limited:'Too many requests. Try again shortly.',
+ insufficient_balance:'Not enough OPIKey balance.',insufficient_credits:'Not enough OPIKey balance.',budget_exhausted:'This OPI key has used its spend limit.',
+ spend_limit_reached:'This OPI key has reached its spend limit.',call_limit_reached:'This OPI key has reached its call limit.',
+ encryption_unavailable:'Encryption is temporarily unavailable.',authentication_unavailable:'Sign-in is temporarily unavailable.',not_found:'Not found.',
+ daily_cap:'This OPI key is over its daily spend cap.',limit_unavailable:'Limits are temporarily unavailable.',balance_unavailable:'The balance check is temporarily unavailable.',
+ no_endpoint:'This API key has no endpoint yet. Add one in OPIKey → API keys.',invalid_path:'The request path is not valid.',hold_failed:'The approval hold failed.',
+ endpoint_changed:'This API key\'s endpoint changed.',secret_unavailable:'The stored key is temporarily unavailable.',invalid_target:'The destination is not allowed.',
+ browser_origin_blocked:'OPI keys can\'t be used from browser code. Call OPIKey from your server or agent.',invalid_request:'The request is not valid.',
 };
 /** Error codes that OPIKey itself returns. Any other error on an exact call is the provider's own response. */
 export const OPIKEY_CODES=new Set([...Object.keys(safeMessages),'approval_required','check_held','security_blocked','response_blocked_injection','safety_check_blocked']);
@@ -70,7 +71,7 @@ export function typedError(code:string,status:number,details:Details):OpiError{
  const Klass=
   code==='key_paused'?OpiKeyPausedError:code==='device_not_approved'||code==='device_invalid'?OpiDeviceError
   :code==='encryption_unavailable'?OpiEncryptionUnavailableError:status===402||code==='insufficient_credits'||code==='insufficient_balance'?OpiInsufficientCreditsError
-  :code==='budget_exhausted'||code==='calls_exhausted'||code==='call_limit_reached'?OpiBudgetExhaustedError
+  :code==='budget_exhausted'||code==='calls_exhausted'||code==='call_limit_reached'||code==='daily_cap'||code==='spend_limit_reached'?OpiBudgetExhaustedError
   :code==='confirmation_invalid'?OpiConfirmationError:code==='feature_paused'?OpiFeaturePausedError:code==='ai_mode_unavailable'?OpiAiUnavailableError
   :status===401?OpiAuthError:status===429?OpiRateLimitError:status===403?OpiForbiddenError:OpiError;
  return new Klass(code,status,safeMessages[code]??'OPIKey request failed.',details);

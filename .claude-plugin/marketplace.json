@@ -9,7 +9,7 @@
     {
       "name": "opikey",
       "source": "./plugins/opikey",
-      "description": "Call the APIs in your OPIKey Vault from Claude Code with this computer's approval, and add Ring-back to your apps, without pasting raw API keys."
+      "description": "Use the API keys in your OPIKey account from Claude Code with one OPI key, without pasting raw API keys."
     }
   ]
 }

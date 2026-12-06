@@ -1,7 +1,7 @@
 {
   "name": "opikey",
-  "version": "0.3.0",
-  "description": "Call the APIs in your OPIKey Vault from Claude Code with this computer's approval: one key for every key.",
+  "version": "0.4.0",
+  "description": "Use the API keys in your OPIKey account from Claude Code with one OPI key: one OPI key for every API key.",
   "author": {
     "name": "OPIKey",
     "url": "https://opikey.ai"
