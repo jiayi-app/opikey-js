@@ -1,16 +1,14 @@
 {
   "name": "@opikey/sdk",
-  "version": "0.5.1",
-  "description": "OPIKey SDK for the AI-native API Gateway: call any API in your Vault with one OPI Key, directly or in plain language with AI mode.",
+  "version": "0.7.0",
+  "description": "OPIKey SDK: one OPI key for every API key. Call any API key in your OPIKey account through one OPI key. The real API keys never reach your code.",
   "keywords": [
     "opikey",
-    "api-gateway",
-    "ai-native",
-    "ai-agents",
     "api-keys",
+    "api-gateway",
+    "ai-agents",
     "secrets",
-    "vault",
-    "ai-firewall"
+    "vault"
   ],
   "license": "MIT",
   "homepage": "https://opikey.ai/docs",
@@ -36,7 +34,7 @@
     "LICENSE"
   ],
   "engines": {
-    "node": ">=18"
+    "node": ">=20"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",

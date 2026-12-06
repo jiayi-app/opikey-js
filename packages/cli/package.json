@@ -1,14 +1,14 @@
 {
   "name": "@opikey/cli",
-  "version": "0.8.0",
-  "description": "OPIKey CLI for the AI-native API Gateway: plain-language AI mode requests, exact API calls, usage and moving your .env keys into your Vault, all with one OPI Key.",
+  "version": "0.9.0",
+  "description": "OPIKey CLI: one OPI key for every API key. Save your OPI key, connect Claude Code or Cursor through MCP, and make calls through OPIKey.",
   "keywords": [
     "opikey",
     "cli",
-    "api-gateway",
-    "ai-native",
+    "api-keys",
     "ai-agents",
-    "secrets"
+    "secrets",
+    "mcp"
   ],
   "license": "MIT",
   "homepage": "https://opikey.ai/docs",
@@ -38,7 +38,7 @@
     "test": "vitest run --config vitest.config.ts"
   },
   "dependencies": {
-    "@opikey/sdk": "^0.5.1",
+    "@opikey/sdk": "^0.7.0",
     "@napi-rs/keyring": "2.1.2"
   },
   "devDependencies": {

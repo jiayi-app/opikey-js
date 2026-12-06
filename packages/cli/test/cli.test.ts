@@ -1,45 +1,42 @@
-import {afterEach,describe,expect,it,vi} from 'vitest';
+import {describe,expect,it,vi} from 'vitest';
 import {readFileSync} from 'node:fs';
-import {cli,deviceName,VERSION,type CliIO} from '../src/core';
-afterEach(()=>vi.unstubAllGlobals());
-const KEY='opk_live_'+'a'.repeat(64);
-const ID='10000000-0000-4000-8000-000000000001';
-function fixture(saved:string|null=null){let stored=saved;const out:string[]=[];const err:string[]=[];const io:CliIO={hostname:'MacBook.local',out:t=>out.push(t),err:t=>err.push(t),read:async()=>stored,save:vi.fn(async(v:string)=>{stored=v;}),clear:vi.fn(async()=>{stored=null;}),open:vi.fn(),run:vi.fn(async()=>7)};return {io,out,err,stored:()=>stored};}
-type Call={url:string;init:RequestInit};
-function server(handler:(url:string,init:RequestInit)=>Response){const calls:Call[]=[];vi.stubGlobal('fetch',async(url:string,init:RequestInit)=>{calls.push({url,init});return handler(url,init);});return calls;}
-const body=(c:Call|undefined)=>JSON.parse(String(c?.init.body));
-const start={device_code:'dev_1',user_code:'ABCD-EFGH',verification_uri:'https://opikey.ai/cli/activate',interval:0,expires_in:60};
+import {cli,VERSION,type CliIO} from '../src/core';
 
-describe('opi login',()=>{
- it('asks for an OPI Key named after the computer, saves it and never prints it',async()=>{const {io,out,err,stored}=fixture();let polls=0;
-  const calls=server(url=>url.endsWith('/device/start')?Response.json(start):++polls===1?Response.json({error:{code:'authorization_pending'}},{status:400}):Response.json({opi_key:KEY,key_id:ID,key_name:'CLI on MacBook'}));
-  expect(await cli(['login'],io,{},fetch)).toBe(0);
-  expect(body(calls[0])).toEqual({device_name:'CLI on MacBook',grant:'opi_key'});expect(io.open).toHaveBeenCalledWith('https://opikey.ai/cli/activate?code=ABCD-EFGH');expect(out.join('\n')).toContain('shows the code ABCD-EFGH');
-  expect(stored()).toBe(KEY);expect([...out,...err].join('\n')).not.toContain(KEY);expect(out.join('\n')).toContain('Created the OPI Key "CLI on MacBook"');});
- it('refuses a verification page on another site',async()=>{const {io}=fixture();server(()=>Response.json({...start,verification_uri:'https://evil.example/cli/activate'}));await expect(cli(['login'],io,{},fetch)).rejects.toThrow('Invalid verification page');});
- it('saves nothing when denied',async()=>{const {io,err,stored}=fixture();server(url=>url.endsWith('/device/start')?Response.json(start):Response.json({error:{code:'access_denied'}},{status:400}));expect(await cli(['login'],io,{},fetch)).toBe(1);expect(stored()).toBeNull();expect(err.join()).toContain('No key was created');});
- it('rejects an old-style session or a malformed key',async()=>{for(const reply of [{access_token:'opc_session'},{opi_key:'not-a-key'}]){const {io,stored}=fixture();server(url=>url.endsWith('/device/start')?Response.json(start):Response.json(reply));expect(await cli(['login'],io,{},fetch)).toBe(1);expect(stored()).toBeNull();}});
- it('names keys safely',()=>{expect(deviceName('MacBook.local')).toBe('CLI on MacBook');expect(deviceName('')).toBe('CLI on this computer');expect(deviceName('<script>')).toBe('CLI on script');});
+const KEY='opi_synthetic_fixture_key';
+function harness(saved:string|null=null,extra:Partial<CliIO>={}){
+ const out:string[]=[];const err:string[]=[];let store=saved;const files=new Map<string,string>();
+ const io:CliIO={out:t=>out.push(t),err:t=>err.push(t),read:async()=>store,save:async v=>{store=v;},clear:async()=>{store=null;},
+  files:{home:'/home/u',join:(...p)=>p.join('/'),read:async p=>files.get(p)??null,write:async(p,t)=>{files.set(p,t);}},...extra};
+ return {io,out,err,files,get saved(){return store;}};
+}
+describe('opi CLI',()=>{
+ it('prints help and the version',async()=>{const h=harness();expect(await cli([],h.io,{})).toBe(0);expect(h.out.join()).toContain('opi setup');expect(await cli(['--version'],h.io,{})).toBe(0);expect(h.out).toContain(VERSION);});
+ it('keeps VERSION in step with package.json',()=>{expect(VERSION).toBe(JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8')).version);});
+ it('login saves a verified key without printing it',async()=>{
+  const h=harness(null,{secret:async()=>KEY});const send=vi.fn(async()=>new Response('',{status:404}));
+  expect(await cli(['login'],h.io,{},send as unknown as typeof fetch)).toBe(0);expect(h.saved).toBe(KEY);
+  expect(String(send.mock.calls[0]?.[0])).toBe('https://opikey.ai/api/public/approvals/00000000-0000-4000-8000-000000000000');
+  expect([...h.out,...h.err].join(' ')).not.toContain(KEY);
+ });
+ it('login refuses an unknown key',async()=>{const h=harness(null,{secret:async()=>KEY});expect(await cli(['login'],h.io,{},(async()=>new Response('',{status:401})) as unknown as typeof fetch)).toBe(1);expect(h.saved).toBeNull();});
+ it('login refuses something that is not an OPI key',async()=>{const h=harness(null,{secret:async()=>'sk-live-123'});expect(await cli(['login'],h.io,{})).toBe(1);expect(h.saved).toBeNull();});
+ it('logout clears the key',async()=>{const h=harness(KEY);expect(await cli(['logout'],h.io,{})).toBe(0);expect(h.saved).toBeNull();});
+ it('setup cursor merges into ~/.cursor/mcp.json',async()=>{
+  const h=harness(KEY);h.files.set('/home/u/.cursor/mcp.json',JSON.stringify({mcpServers:{other:{url:'x'}}}));
+  expect(await cli(['setup','cursor'],h.io,{})).toBe(0);
+  const config=JSON.parse(h.files.get('/home/u/.cursor/mcp.json')!);expect(config.mcpServers.other).toEqual({url:'x'});
+  expect(config.mcpServers.opikey).toEqual({url:'https://opikey.ai/mcp',headers:{Authorization:'Bearer '+KEY}});
+ });
+ it('setup cursor leaves invalid JSON alone',async()=>{const h=harness(KEY);h.files.set('/home/u/.cursor/mcp.json','{oops');expect(await cli(['setup','cursor'],h.io,{})).toBe(1);expect(h.files.get('/home/u/.cursor/mcp.json')).toBe('{oops');});
+ it('setup claude-code runs claude mcp add',async()=>{const run=vi.fn(async()=>0);const h=harness(KEY,{run});expect(await cli(['setup','claude-code'],h.io,{})).toBe(0);
+  expect(run).toHaveBeenCalledWith('claude',['mcp','add','--transport','http','--scope','user','opikey','https://opikey.ai/mcp','--header','Authorization: Bearer '+KEY]);});
+ it('setup claude-code explains when Claude Code is missing, without printing the key',async()=>{const h=harness(KEY,{run:async()=>127});expect(await cli(['setup','claude-code'],h.io,{})).toBe(1);expect(h.err.join(' ')).toContain('$OPI_KEY');expect(h.err.join(' ')).not.toContain(KEY);});
+ it('setup other prints a config with a placeholder',async()=>{const h=harness();expect(await cli(['setup','other'],h.io,{})).toBe(0);expect(h.out.join()).toContain('<your OPI key>');});
+ it('setup needs a key for tools it configures',async()=>{const h=harness();expect(await cli(['setup','cursor'],h.io,{})).toBe(64);});
+ it('uses OPI_KEY when nothing is saved',async()=>{const h=harness();expect(await cli(['setup','cursor'],h.io,{OPI_KEY:KEY})).toBe(0);});
+ it('call goes through the gateway',async()=>{const h=harness(KEY);const send=vi.fn(async()=>Response.json({data:[]}));vi.stubGlobal('fetch',send);
+  expect(await cli(['call','openai','GET','/v1/models'],h.io,{})).toBe(0);expect(send.mock.calls[0]?.[0]).toBe('https://opikey.ai/v1/openai/v1/models');expect(h.out.join()).toContain('"data"');vi.unstubAllGlobals();});
+ it('call reports a held write',async()=>{const h=harness(KEY);vi.stubGlobal('fetch',async()=>Response.json({status:'awaiting_approval',approval_id:'00000000-0000-4000-8000-000000000001'},{status:202}));
+  expect(await cli(['call','stripe','POST','/v1/refunds','--data','{"charge":"ch_1"}'],h.io,{})).toBe(2);expect(h.err.join()).toContain('approvals');vi.unstubAllGlobals();});
+ it('explains removed commands',async()=>{const h=harness();expect(await cli(['ai','hello'],h.io,{})).toBe(64);expect(h.err.join()).toContain('removed');});
 });
-
-describe('opi logout',()=>{
- it('revokes the saved key with the key itself, then forgets it',async()=>{const {io,out,stored}=fixture(KEY);const calls=server(()=>Response.json({revoked:true}));expect(await cli(['logout'],io,{})).toBe(0);expect(calls[0]?.url).toBe('https://opikey.ai/api/public/v1/key/revoke');expect(new Headers(calls[0]?.init.headers).get('authorization')).toBe(`Bearer ${KEY}`);expect(stored()).toBeNull();expect(out.join()).toContain('revoked');});
- it('treats an already-revoked key as signed out',async()=>{const {io,stored}=fixture(KEY);server(()=>Response.json({error:{code:'invalid_key'}},{status:401}));expect(await cli(['logout'],io,{})).toBe(0);expect(stored()).toBeNull();});
- it('never revokes a key from OPI_KEY',async()=>{const {io,err}=fixture();const calls=server(()=>Response.json({}));expect(await cli(['logout'],io,{OPI_KEY:KEY})).toBe(0);expect(calls).toHaveLength(0);expect(err.join()).toContain('OPI_KEY is still set');});
- it('still forgets the key when revoking fails',async()=>{const {io,err,stored}=fixture(KEY);server(()=>Response.json({error:{code:'rate_limited'}},{status:429}));expect(await cli(['logout'],io,{})).toBe(1);expect(stored()).toBeNull();expect(err.join()).toContain('revoke it on the OPI Keys page');});
-});
-
-describe('which key is used',()=>{
- it('prefers OPI_KEY over the saved key, and reports the source',async()=>{const {io,out}=fixture('opk_live_'+'b'.repeat(64));const calls=server(()=>Response.json({id:ID,name:'CI',prefix:'opk_live_aaaa',access:'selected',apis:['openai'],firewall_level:'strict',ai_writes:'preview',expires_at:null}));
-  expect(await cli(['whoami'],io,{OPI_KEY:KEY,OPIKEY_KEY:'opk_live_'+'c'.repeat(64)})).toBe(0);expect(calls[0]?.url).toBe('https://opikey.ai/api/public/v1/key');expect(new Headers(calls[0]?.init.headers).get('authorization')).toBe(`Bearer ${KEY}`);
-  expect(out).toEqual(['CI\topk_live_aaaa…','from\tthe OPI_KEY environment variable','APIs\topenai','firewall\tstrict','AI writes\tpreview','expires\tnever']);});
- it('uses the key from opi login when no variable is set',async()=>{const {io}=fixture(KEY);const calls=server(()=>Response.json({secrets:[{name:'openai',service:'OpenAI',environment:'production',gateway_ready:true}]}));await cli(['apis'],io,{});expect(new Headers(calls[0]?.init.headers).get('authorization')).toBe(`Bearer ${KEY}`);});
- it('ignores a session token saved by an older CLI and says how to fix it',async()=>{const {io,err}=fixture('opc_old_session');const calls=server(()=>Response.json({}));expect(await cli(['usage'],io,{})).toBe(64);expect(calls).toHaveLength(0);expect(err.join('\n')).toContain('older version of the CLI');});
-});
-
-describe('opi apis, and opi run removed',()=>{
- it('lists API names only',async()=>{const {io,out}=fixture();server(()=>Response.json({secrets:[{name:'openai',service:'OpenAI',environment:'production',gateway_ready:true},{name:'db',service:'Postgres',environment:'production',gateway_ready:false}]}));await cli(['vault'],io,{OPIKEY_KEY:KEY});expect(out).toEqual(['openai\tOpenAI\tproduction','db\tPostgres\tproduction\t(no base URL yet: add one in the Vault to call it through the gateway)']);});
- it('opi run is gone: it explains what to use instead and calls nothing',async()=>{const {io,err}=fixture(KEY);const calls=server(()=>Response.json({}));expect(await cli(['run','--','node','app.js'],io,{})).toBe(64);expect(calls).toHaveLength(0);expect(err.join()).toContain('removed in 0.7');expect(err.join()).toContain('opi call');});
-});
-
-describe('version',()=>{it('prints the package version for opi --version',async()=>{const {io,out}=fixture();expect(await cli(['--version'],io,{})).toBe(0);expect(out).toEqual([JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8')).version]);expect(VERSION).toBe(out[0]);});});
