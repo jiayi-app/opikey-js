@@ -24,5 +24,5 @@ jobs:
       - name: Verify release tag
         run: node -e "if (process.env.GITHUB_REF_NAME !== 'sdk-v' + require('./package.json').version) process.exit(1)"
         working-directory: packages/sdk
-      - run: npm publish --provenance --access public
+      - run: npm publish --access public
         working-directory: packages/sdk
